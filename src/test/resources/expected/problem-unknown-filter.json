@@ -1,0 +1,6 @@
+{
+    "type": "about:blank",
+    "title": "Unknown filter",
+    "status": 400,
+    "detail": "Filter by type, sector, purpose. Not recognised: secter"
+}

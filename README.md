@@ -1,0 +1,244 @@
+# Funding data API (bus-finding-funding-api)
+
+A read-only JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
+
+This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in [Kotlin](https://kotlinlang.org/) and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). The decision to use Kotlin is [FF-208](https://gov-uk.atlassian.net/browse/FF-208).
+
+It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
+
+New to the code? Read [guidelines.md](guidelines.md) first.
+
+## What it includes
+
+| Path | Purpose |
+| ---- | ------- |
+| `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
+| `/v1/schemes/{id}` | One scheme. Needs a token |
+| `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
+| `/docs` | Documentation, using Swagger UI |
+| `/` | Redirects to `/docs` |
+| `/health` | Health check that returns status 200 with `"status":"UP"`, or status 503 if the database cannot be reached. `/health/liveness` and `/health/readiness` are also there for a platform that wants them |
+| `/info` | The build number and commit the API was built from |
+| `/robots.txt` | Stops search engines crawling the API |
+
+- Reading the schemes needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
+- Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
+- Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
+- The client that asked for a scheme response can cache it for 5 minutes. Shared caches cannot keep it.
+- Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
+
+## How the code is organised
+
+The layout follows the Ministry of Justice's HMPPS Kotlin services. [guidelines.md](guidelines.md) explains the conventions.
+
+| Folder or file | Purpose |
+| -------------- | ------- |
+| `src/main/kotlin/.../resource` | The endpoints, and the class that turns errors into problem responses |
+| `src/main/kotlin/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
+| `src/main/kotlin/.../jpa/repository` | Reads the schemes from the database |
+| `src/main/kotlin/.../dto` | The published format of a scheme and of an error |
+| `src/main/kotlin/.../constants` | Fixed lists, such as the types of funding, and the role names |
+| `src/main/kotlin/.../config` | Settings: token checking, response headers, the specification and the database address |
+| `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
+| `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
+| `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
+| `scripts/` | Make a key pair, issue a token, compare this API with the TypeScript one, copy schemes between databases |
+| `Dockerfile`, `compose.yaml` | The container images, and a local database |
+
+## Tokens
+
+A client sends a token with every request for schemes:
+
+```sh
+curl -H "Authorization: Bearer $FUNDING_API_TOKEN" http://localhost:8080/v1/schemes
+```
+
+A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead, and only `TokenRolesConverter` and the settings should need to change.
+
+The API refuses a token, with status 401, unless it:
+
+- is signed with our private key
+- has not expired, and has an expiry time
+- was issued by us, for this API
+
+A valid token without the role an endpoint needs gets status 403.
+
+### Make a key pair
+
+Once for each place the API runs:
+
+```sh
+scripts/create-key.sh
+```
+
+This writes `local/token-private.pem` and `local/token-public.pem`. The `local` folder is never committed. Give the API the public key in its `TOKEN_PUBLIC_KEY` setting. Keep the private key secret: anyone who has it can issue tokens. It must never be in a repository, a pull request or a ticket. Where the team keeps the private key for the Heroku app is still to be agreed.
+
+### Issue a token
+
+```sh
+scripts/issue-token.sh --client find-funding
+```
+
+This prints a token for that client, with the role `FUNDING_DATA__RO`, valid for 90 days. Use `--days` for a different life and `--key` for a private key somewhere else.
+
+A token cannot be withdrawn before it expires, other than by changing the key pair, which stops every token. So treat a token as a password: hold it only in the client's settings, and keep its life short.
+
+To replace a token before it expires, issue a new one and change the client's setting. Both work until the old one expires, so there is no break in service.
+
+## Settings
+
+All settings are environment variables. `src/main/resources/application.yml` lists them in one place.
+
+| Environment variable | Purpose |
+| -------------------- | ------- |
+| `TOKEN_PUBLIC_KEY` | The public key tokens are checked with: the contents of `token-public.pem`. The API does not start without it, so it is never left open by mistake |
+| `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-data-api` unless set, and `scripts/issue-token.sh` uses the same values |
+| `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
+| `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
+| `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
+| `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
+| `HTTPS_REDIRECT` | `true` sends plain HTTP requests to HTTPS. Set it on Heroku |
+| `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
+| `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the API was built from, shown at `/info`. The container image sets them |
+
+## Run it locally
+
+Requires Java 25 and Docker. Nothing else needs installing: `./gradlew` fetches Gradle itself.
+
+```sh
+scripts/create-key.sh
+docker compose up -d --wait
+export TOKEN_PUBLIC_KEY="$(cat local/token-public.pem)"
+./gradlew bootRun --args='--spring.profiles.active=dev'
+```
+
+Then go to http://localhost:8080/docs. To call the API:
+
+```sh
+curl -H "Authorization: Bearer $(scripts/issue-token.sh --client me --days 1)" http://localhost:8080/v1/schemes
+```
+
+- `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so it can run alongside the TypeScript API's database. It keeps its data when it is stopped.
+- The `dev` profile runs the migrations when the API starts and connects to the local database without encryption.
+- The database starts with no schemes. See [Funding data](#funding-data) to copy some in.
+
+To stop the database, run `docker compose stop`. To delete it and start again, run `docker compose down --volumes`.
+
+If you do not have Java 25, either use [Run it in Docker](#run-it-in-docker), or run Gradle in a container:
+
+```sh
+docker run --rm -v "$PWD":/work -w /work -v gradle-cache:/home/gradle/.gradle gradle:jdk25 gradle build
+```
+
+## Run it in Docker
+
+To build the API as a container image and run it with its database (requires only Docker):
+
+```sh
+scripts/create-key.sh
+export TOKEN_PUBLIC_KEY="$(cat local/token-public.pem)"
+docker compose --profile app up --build
+```
+
+Then go to http://localhost:8080/docs. Before the API starts, a one-off container runs the release step from the same files, as a deploy does: the database migrations. The API only starts if it succeeds. To stop it, run `docker compose --profile app down`.
+
+About the images:
+
+- they are built in stages, so the final images hold only the Java runtime and the API
+- there are two, built from the same files: `web` is the API, and `release` runs the release step and stops
+- they are based on Eclipse Temurin Java 25 on Ubuntu, pinned to a digest, and Dependabot keeps them up to date
+- they run as an unprivileged user and cannot change their own files
+- they need `BUILD_NUMBER`, `GIT_REF` and `GIT_BRANCH` build arguments, so every image says what it was built from. `compose.yaml` sets them to `local`
+- `.dockerignore` lists the only files the images are built from, so keys and `.env` files never go into them
+
+GitHub Actions builds the images and checks the API starts, answers a request with a token and refuses one without (the `docker` check). Images are not yet published anywhere.
+
+## Checks
+
+| Command | What it does |
+| ------- | ------------ |
+| `./gradlew ktlintCheck` | Checks the code style. `./gradlew ktlintFormat` fixes most problems |
+| `./gradlew test` | Runs the tests. They need Docker running, because they start their own Postgres database |
+| `./gradlew build` | Compiles, runs the tests and builds `build/libs/app.jar` |
+
+The tests start the whole API and call it over HTTP, against a real Postgres database holding made-up example schemes. For each endpoint they check security, validation and the working case. Others check that:
+
+- no endpoint is without an access rule, apart from the open ones named in `ResourceSecurityTest`
+- the responses are exactly the TypeScript API's responses for the same schemes
+- the specification is well formed and describes the same paths, filters and scheme properties as the TypeScript API's
+- the fixed lists in the code match the database tables
+
+GitHub Actions runs the style check and the tests on every pull request and on each change to `main` (see `.github/workflows/test.yml`).
+
+### Compare with the TypeScript API
+
+`scripts/compare-apis.sh` asks both APIs for the list of schemes, the list with each filter and every scheme, and reports any difference in the JSON. Both must hold the same schemes.
+
+```sh
+CURRENT_API_URL=http://localhost:3001 NEW_API_URL=http://localhost:8080 \
+NEW_API_TOKEN="$(scripts/issue-token.sh --client compare --days 1)" scripts/compare-apis.sh
+```
+
+Add `CURRENT_API_TOKEN` when the TypeScript API needs its token.
+
+## Funding data
+
+This API does not import the One Platform schema workbook. That stays in the TypeScript API until the work on where the data comes from ([FF-191](https://gov-uk.atlassian.net/browse/FF-191)) is settled. For the prototype, copy the schemes from the TypeScript API's database:
+
+```sh
+SOURCE_DATABASE_URL=postgres://funding:funding@host.docker.internal:5432/funding \
+TARGET_DATABASE_URL=postgres://funding:funding@host.docker.internal:5433/funding \
+scripts/copy-schemes.sh
+```
+
+The target must already have its tables, so start the API with the `dev` profile, or run the release step, first.
+
+## Database
+
+The tables are the TypeScript API's. Its four migration files were moved to `src/main/resources/db/migration` unchanged, and are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
+
+To change the tables or a fixed list, add a new file, for example `V5__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
+
+Migrations run in the release step, not when the API starts:
+
+```sh
+java -jar build/libs/app.jar --spring.profiles.active=release
+```
+
+## Logs
+
+The API writes to standard output: a few lines when it starts, and the details of any unexpected error. It never writes a token to the logs.
+
+## Deploy to Heroku
+
+Deployment is not set up yet. It needs a second Heroku app, with its own Postgres database, which the team has still to create. What it will need:
+
+- the `web` and `release` images pushed to Heroku's container registry, which only takes images built for `x86_64`. GitHub's runners build those
+- `TOKEN_PUBLIC_KEY` and `HTTPS_REDIRECT=true` under **Settings > Config Vars**. Heroku Postgres sets `DATABASE_URL`
+- `JAVA_TOOL_OPTIONS` set to `-Xmx300m -Xss512k -XX:CICompilerCount=2` on a 512 MB dyno. These are the limits Heroku's own Java support uses for that size. Java cannot see a dyno's memory limit for itself
+- the API to start listening within Heroku's 60 second limit. Migrations are in the release step so they do not count towards it
+
+## Differences from the TypeScript API
+
+The scheme JSON, the filters and the error format are the same. These are different:
+
+- a token is a signed token with a role and an expiry, not a shared secret, so a token without the role gets status 403
+- `/health` returns `"status":"UP"`, Spring Boot's format, not `{"status":"ok"}`
+- `/info`, `/health/liveness` and `/health/readiness` are new
+- a request that is not a `GET` gets status 405, not 404
+- a path that does not exist gets status 401 without a token, and 404 with one
+- Swagger UI is served by the API itself, not loaded from a CDN, and `/docs` redirects to `/swagger-ui/index.html`
+- the specification is produced from the code. It describes the same API, but is not the same file
+- the specification is checked by our own test, not with the `swagger-parser` library the HMPPS services use, because that library cannot yet be loaded alongside the version of springdoc used here
+
+## Repository settings
+
+To be set up to match the TypeScript API's repository: a protected `main`, required checks, code owners, Dependabot, secret scanning and CodeQL. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
+
+## Acknowledgements
+
+The structure, conventions and several tests follow the Ministry of Justice's open source HMPPS services, mainly [hmpps-incident-reporting-api](https://github.com/ministryofjustice/hmpps-incident-reporting-api) and [hmpps-nomis-prisoner-api](https://github.com/ministryofjustice/hmpps-nomis-prisoner-api), which are MIT licensed, Crown Copyright (Ministry of Justice). Files adapted from them say so at the top.
+
+## Licence
+
+[MIT](LICENCE), Crown Copyright (Government Digital Service).

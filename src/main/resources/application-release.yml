@@ -1,0 +1,9 @@
+# The release step: brings the database up to date, then stops. It runs before a new version of the API
+# goes live, as a one-off process from the same image:
+#
+#   java -jar app.jar --spring.profiles.active=release
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: true

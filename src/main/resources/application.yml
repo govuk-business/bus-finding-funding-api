@@ -1,0 +1,68 @@
+# All settings come from environment variables, so the API can move between
+# hosting platforms without code changes. See "Settings" in README.md.
+
+info.app:
+  name: Funding data API
+  build-number: ${BUILD_NUMBER:local}
+  git-ref: ${GIT_REF:local}
+  git-branch: ${GIT_BRANCH:local}
+
+funding-data:
+  # Sends plain HTTP requests to HTTPS. Set to true on Heroku.
+  https-redirect: ${HTTPS_REDIRECT:false}
+  token:
+    # The API does not start without the public key, so it is never left open by mistake.
+    public-key: ${TOKEN_PUBLIC_KEY}
+    issuer: ${TOKEN_ISSUER:govuk-business}
+    audience: ${TOKEN_AUDIENCE:funding-data-api}
+
+spring:
+  application:
+    name: bus-finding-funding-api
+
+  datasource:
+    # On Heroku these come from DATABASE_URL, which is split into its parts when the API starts.
+    url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5433}/${DATABASE_NAME:funding}?sslmode=${DATABASE_SSL_MODE:require}
+    username: ${DATABASE_USERNAME:funding}
+    password: ${DATABASE_PASSWORD:funding}
+    hikari:
+      pool-name: funding-data
+      maximum-pool-size: ${DATABASE_POOL_SIZE:5}
+      connection-timeout: 5000
+
+  # Migrations run in the release step, not when the API starts. See application-release.yml.
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+  error:
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /openapi.json
+    version: openapi_3_1
+  swagger-ui:
+    path: /docs
+    url: /openapi.json
+    # Stops Swagger UI sending the specification's address to its online validator.
+    validator-url: none

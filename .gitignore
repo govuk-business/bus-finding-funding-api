@@ -1,0 +1,22 @@
+# Gradle and Kotlin
+.gradle/
+.kotlin/
+build/
+out/
+
+# Editors
+.idea/
+*.iml
+*.iws
+.vscode/
+.DS_Store
+
+# Settings and keys must never be committed. scripts/create-key.sh puts keys in local/
+.env
+.env.*
+*.pem
+*.key
+local/
+
+# Logs
+*.log

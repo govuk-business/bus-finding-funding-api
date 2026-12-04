@@ -1,0 +1,75 @@
+# Guidelines for developers
+
+How the funding data API is put together, and the conventions to follow when changing it. They are taken from the Ministry of Justice's HMPPS Kotlin services, so anyone who has worked on those should feel at home.
+
+## The stack
+
+- **Language:** Kotlin, on Java 25
+- **Framework:** Spring Boot, with Spring Security for tokens
+- **Database:** PostgreSQL, changed only by Flyway migrations
+- **Build:** Gradle, through `./gradlew`
+- **Code style:** ktlint, with the settings in `.editorconfig`
+- **Documentation:** OpenAPI, produced from the code by springdoc
+
+We use Spring Boot directly. We do not use the HMPPS Gradle plugin or the HMPPS Kotlin library, because they are tied to HMPPS sign-in and hosting.
+
+## Layers
+
+A request passes through three layers, each in its own package under `uk.gov.business.fundingdata`:
+
+| Package | What belongs there |
+| ------- | ------------------ |
+| `resource` | Endpoints. Read the request, call a service, return the response. No rules, no SQL |
+| `service` | The rules. Marked `@Transactional(readOnly = true)`, with `@Transactional` on any method that changes data |
+| `jpa` | The database. `jpa/repository` holds the classes that read and write it |
+
+Alongside them:
+
+| Package | What belongs there |
+| ------- | ------------------ |
+| `dto` | The published format of requests and responses, with their OpenAPI descriptions |
+| `constants` | Fixed lists as Kotlin enums, and role names |
+| `config` | Spring configuration |
+
+The schemes are read with SQL that builds the published JSON in the database, carried over from the TypeScript API. Database mapping classes (JPA entities) will be added in `jpa` with the first endpoints that change data. Read a scheme through `SchemeRepository` until then.
+
+## Adding or changing an endpoint
+
+1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.kt`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
+2. Describe it for the specification: `@Operation` with a summary, the role it needs and every response, including the error responses.
+3. Throw an exception for an error, and turn it into a problem response in `ApiExceptionHandler`. Do not build error responses in the endpoint.
+4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups, as `SchemeResourceTest` does:
+   - **Security:** no token, an expired or wrongly signed token, a token without the role
+   - **Validation:** every way the request can be wrong
+   - **HappyPath:** the working cases
+
+## Changing the database
+
+- Add a new Flyway file to `src/main/resources/db/migration`, named `V<next number>__<what_it_does>.sql`. Never change one that has been merged.
+- A migration must still work with the code that was live before it. Add tables and columns rather than renaming or removing them.
+- If the change adds a fixed list that the code also holds as an enum, add a test to `ConstantsTableTest` that the two match.
+
+## Tests
+
+- The tests need Docker, because `PostgresTestContainer` starts a real Postgres database. There is no in-memory database: the SQL relies on Postgres.
+- `IntegrationTestBase` loads the made-up example schemes in `src/test/resources/db/example-schemes.sql` before each test, so a test can change the data without affecting the next.
+- `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation(roles = listOf(...))` for other roles.
+- The files in `src/test/resources/expected` are the TypeScript API's responses. While both APIs exist, a change to the published format must be made in both.
+
+## Code style
+
+- Run `./gradlew ktlintFormat` before you commit. `./gradlew ktlintCheck` runs in GitHub Actions.
+- Two-space indents and a 120 character line, as in `.editorconfig`.
+- Use Kotlin's null safety: a property that can be missing is nullable, and left out of the JSON.
+- Comments say why, in plain English, for the next developer.
+
+## Tokens and secrets
+
+- The API holds only the public key. The private key that signs tokens is never in the repository.
+- Never log a token, and never put one in a test name, an error message or a pull request.
+- Settings come from environment variables, listed in `application.yml`. Do not add a setting anywhere else.
+
+## Commits and pull requests
+
+- Every branch name, commit message and pull request title starts with its Jira key, for example `FF-207: Add the scheme endpoints`.
+- `main` is protected. Changes go through a pull request, reviewed by a code owner.

@@ -1,0 +1,10 @@
+# For running on a developer's computer, with the database in compose.yaml:
+#
+#   ./gradlew bootRun --args='--spring.profiles.active=dev'
+#
+# Migrations run when the API starts, and the local database does not use encryption.
+DATABASE_SSL_MODE: disable
+
+spring:
+  flyway:
+    enabled: true

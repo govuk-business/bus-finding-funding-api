@@ -1,0 +1,6 @@
+{
+    "type": "about:blank",
+    "title": "Scheme not found",
+    "status": 404,
+    "detail": "There is no scheme with the identifier no-such-scheme"
+}

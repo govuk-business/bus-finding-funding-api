@@ -1,0 +1,110 @@
+{
+    "example": true,
+    "count": 4,
+    "schemes": [
+        {
+            "id": "example-closed-grant",
+            "type": "grant",
+            "name": "Example Closed Grant",
+            "provider": "Example Government Department",
+            "summary": "A grant that has closed, which should not be shown.",
+            "url": "https://www.example.com/closed-grant",
+            "status": "open",
+            "checkedOn": "2026-01-10",
+            "closesOn": "2026-06-30",
+            "eligibility": [
+                "Any UK business"
+            ]
+        },
+        {
+            "id": "example-leeds-premises-grant",
+            "type": "grant",
+            "name": "Example Leeds Premises Grant",
+            "provider": "Example City Council",
+            "summary": "Grants for businesses moving into or improving premises in Leeds.",
+            "url": "https://www.example.com/leeds-premises-grant",
+            "status": "open",
+            "checkedOn": "2026-10-01",
+            "areas": {
+                "localAuthorities": [
+                    "E08000035"
+                ]
+            },
+            "amount": {
+                "min": 5000,
+                "max": 50000
+            },
+            "purposes": [
+                "premises"
+            ],
+            "decisionTime": "Within 8 weeks",
+            "matchFundingRequired": true,
+            "contribution": "Up to 40% of project costs",
+            "eligibility": [
+                "Premises in Leeds",
+                "Small or medium-sized business"
+            ]
+        },
+        {
+            "id": "example-manchester-energy-grant",
+            "type": "grant",
+            "name": "Example Manchester Energy Grant",
+            "provider": "Example City Council",
+            "summary": "Grants for Manchester businesses to cut energy costs, for example with insulation, heat pumps or solar panels.",
+            "url": "https://www.example.com/manchester-energy-grant",
+            "status": "open",
+            "checkedOn": "2026-10-01",
+            "areas": {
+                "localAuthorities": [
+                    "E08000003"
+                ]
+            },
+            "amount": {
+                "min": 1000,
+                "max": 20000
+            },
+            "purposes": [
+                "energy",
+                "equipment"
+            ],
+            "closesOn": "2027-03-31",
+            "decisionTime": "Within 6 weeks",
+            "matchFundingRequired": true,
+            "contribution": "Up to 50% of project costs",
+            "eligibility": [
+                "Business premises in Manchester",
+                "Fewer than 250 employees"
+            ]
+        },
+        {
+            "id": "example-hiring-grant",
+            "type": "grant",
+            "name": "Example Youth Hiring Grant",
+            "provider": "Example Government Department",
+            "summary": "Employers can get funding when they hire eligible young people aged 18 to 24.",
+            "url": "https://www.example.com/youth-hiring-grant",
+            "status": "open",
+            "checkedOn": "2026-09-11",
+            "areas": {
+                "countries": [
+                    "England",
+                    "Scotland",
+                    "Wales"
+                ]
+            },
+            "amount": {
+                "max": 3000
+            },
+            "purposes": [
+                "hire-staff"
+            ],
+            "decisionTime": "Within 10 working days",
+            "matchFundingRequired": false,
+            "contribution": "£3,000 for each eligible person hired",
+            "eligibility": [
+                "Operating in Great Britain",
+                "Hiring someone aged 18 to 24 who is getting Universal Credit"
+            ]
+        }
+    ]
+}

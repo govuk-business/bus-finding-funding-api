@@ -1,0 +1,6 @@
+{
+    "type": "about:blank",
+    "title": "Invalid type",
+    "status": 400,
+    "detail": "type must be one of loan, grant, equity. Not recognised: mortgage"
+}
