@@ -10,8 +10,9 @@ import org.springframework.stereotype.Component
 /**
  * Turns a token's contents into the roles the endpoints check.
  *
- * Our own tokens list their roles in a `roles` claim. This is the only class that needs to change when tokens
- * come from another issuer, such as an AWS managed service, which may describe what a client can do differently.
+ * Our own tokens list their roles in a `roles` claim. Another issuer, such as an AWS managed service, may
+ * describe what a client can do differently, and this is the class to change for that. How a token is
+ * checked will change as well: see `jwtDecoder` in `ResourceServerConfiguration`.
  */
 @Component
 class TokenRolesConverter : Converter<Jwt, AbstractAuthenticationToken> {

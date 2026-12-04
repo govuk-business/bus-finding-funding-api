@@ -5,5 +5,9 @@
 spring:
   main:
     web-application-type: none
+  datasource:
+    hikari:
+      # The release step runs alongside the live API, on a database plan with few connections.
+      maximum-pool-size: 2
   flyway:
     enabled: true

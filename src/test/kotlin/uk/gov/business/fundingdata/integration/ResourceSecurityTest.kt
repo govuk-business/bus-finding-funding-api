@@ -19,13 +19,20 @@ class ResourceSecurityTest : IntegrationTestBase() {
   @Autowired
   private lateinit var context: ApplicationContext
 
+  // Open to anyone. Each is also in ResourceServerConfiguration.OPEN_PATHS.
   private val openEndpoints = setOf(
     "GET /",
     "GET /robots.txt",
     "GET /openapi.json",
-    "GET /openapi.json.yaml",
     "GET /openapi.json/swagger-config",
     "GET /docs",
+  )
+
+  // Need a token, but no role. They come with Spring Boot and springdoc, and show nothing that a role
+  // protects: the error page, and the specification again as YAML.
+  private val tokenOnlyEndpoints = setOf(
+    "* /error",
+    "GET /openapi.json.yaml",
   )
 
   @Test
@@ -39,7 +46,7 @@ class ResourceSecurityTest : IntegrationTestBase() {
         mappingInfo.mappings().forEach {
           found.add(it)
           if (classAnnotation == null && annotation == null) {
-            assertThat(openEndpoints).withFailMessage {
+            assertThat(openEndpoints + tokenOnlyEndpoints).withFailMessage {
               "Found $it ($method) with no PreAuthorize annotation"
             }.contains(it)
           }
@@ -49,9 +56,27 @@ class ResourceSecurityTest : IntegrationTestBase() {
 
     // Guards against the test passing because it found nothing to check.
     assertThat(found).contains("GET /v1/schemes", "GET /v1/schemes/{id}")
+    // A name left here after its endpoint has gone could excuse a new one by mistake.
+    assertThat(found).containsAll(openEndpoints + tokenOnlyEndpoints)
+  }
+
+  @Test
+  fun `the endpoints with no role still need a token`() {
+    for (endpoint in tokenOnlyEndpoints) {
+      webTestClient.get().uri(endpoint.substringAfter(" ")).exchange().expectStatus().isUnauthorized
+    }
+  }
+
+  @Test
+  fun `the open endpoints need no token`() {
+    for (endpoint in openEndpoints) {
+      webTestClient.get().uri(endpoint.substringAfter(" ")).exchange().expectStatus().value {
+        assertThat(it).isLessThan(400)
+      }
+    }
   }
 }
 
-private fun RequestMappingInfo.mappings() = methodsCondition.methods.map { it.name }.flatMap { method ->
-  pathPatternsCondition?.patternValues.orEmpty().map { "$method $it" }
-}
+// An endpoint mapped without naming a method answers every method, and is shown here as "*".
+private fun RequestMappingInfo.mappings() = methodsCondition.methods.map { it.name }.ifEmpty { listOf("*") }
+  .flatMap { method -> pathPatternsCondition?.patternValues.orEmpty().map { "$method $it" } }

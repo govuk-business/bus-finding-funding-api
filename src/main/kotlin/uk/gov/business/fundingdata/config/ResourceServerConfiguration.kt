@@ -64,6 +64,10 @@ class ResourceServerConfiguration(
   /**
    * Checks a token's signature against our public key, then that it has not expired, was issued by us and is
    * for this API.
+   *
+   * This will change when tokens come from an AWS managed service. Such a service publishes its keys at an
+   * address and replaces them from time to time, so the key will be fetched, not held in a setting. The
+   * audience check will need looking at again too: not every service puts an audience in its tokens.
    */
   @Bean
   fun jwtDecoder(properties: TokenProperties): JwtDecoder = NimbusJwtDecoder.withPublicKey(
