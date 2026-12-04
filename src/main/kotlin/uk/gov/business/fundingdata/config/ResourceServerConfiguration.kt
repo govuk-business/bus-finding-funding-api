@@ -1,12 +1,10 @@
 package uk.gov.business.fundingdata.config
 
-import jakarta.servlet.http.HttpServletResponse
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.invoke
@@ -93,10 +91,9 @@ class ResourceServerConfiguration(
   private fun unauthorised() = AuthenticationEntryPoint { request, response, _ ->
     val missing = request.getHeader(HttpHeaders.AUTHORIZATION).isNullOrBlank()
 
-    response.status = HttpStatus.UNAUTHORIZED.value()
     response.setHeader(HttpHeaders.WWW_AUTHENTICATE, if (missing) "Bearer" else "Bearer error=\"invalid_token\"")
-    write(
-      response,
+    response.writeProblem(
+      jsonMapper,
       if (missing) {
         Problem(
           HttpStatus.UNAUTHORIZED,
@@ -110,17 +107,10 @@ class ResourceServerConfiguration(
   }
 
   private fun forbidden() = AccessDeniedHandler { _, response, _ ->
-    response.status = HttpStatus.FORBIDDEN.value()
-    write(
-      response,
+    response.writeProblem(
+      jsonMapper,
       Problem(HttpStatus.FORBIDDEN, ApiExceptionHandler.FORBIDDEN_TITLE, ApiExceptionHandler.FORBIDDEN_DETAIL),
     )
-  }
-
-  private fun write(response: HttpServletResponse, problem: Problem) {
-    response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE
-    response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store")
-    jsonMapper.writeValue(response.outputStream, problem)
   }
 
   companion object {

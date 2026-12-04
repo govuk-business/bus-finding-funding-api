@@ -7,39 +7,11 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
-
-/**
- * Sends plain HTTP requests to HTTPS, when `HTTPS_REDIRECT` is `true`.
- *
- * Heroku ends HTTPS at its router and says how the request arrived in the `X-Forwarded-Proto` header.
- */
-@Component
-@ConditionalOnWebApplication
-@Order(Ordered.HIGHEST_PRECEDENCE)
-class HttpsRedirectFilter(
-  @param:Value("\${funding-data.https-redirect}") private val enabled: Boolean,
-) : OncePerRequestFilter() {
-  override fun doFilterInternal(
-    request: HttpServletRequest,
-    response: HttpServletResponse,
-    filterChain: FilterChain,
-  ) {
-    if (enabled && request.getHeader("X-Forwarded-Proto").equals("http", ignoreCase = true)) {
-      val query = request.queryString?.let { "?$it" }.orEmpty()
-      response.status = HttpStatus.MOVED_PERMANENTLY.value()
-      response.setHeader(
-        HttpHeaders.LOCATION,
-        "https://${request.getHeader(HttpHeaders.HOST)}${request.requestURI}$query",
-      )
-      return
-    }
-    filterChain.doFilter(request, response)
-  }
-}
+import tools.jackson.databind.json.JsonMapper
+import uk.gov.business.fundingdata.dto.Problem
 
 /**
  * Adds the headers every response has: the API is not listed in search results, and nothing can be loaded
@@ -47,7 +19,7 @@ class HttpsRedirectFilter(
  */
 @Component
 @ConditionalOnWebApplication
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class ResponseHeadersFilter : OncePerRequestFilter() {
   override fun doFilterInternal(
     request: HttpServletRequest,
@@ -76,5 +48,42 @@ class ResponseHeadersFilter : OncePerRequestFilter() {
       "form-action 'none'",
       "frame-ancestors 'none'",
     ).joinToString("; ")
+  }
+}
+
+/**
+ * Refuses plain HTTP requests with status 403, when `HTTPS_ONLY` is `true`.
+ *
+ * Heroku ends HTTPS at its router and says how the request arrived in the `X-Forwarded-Proto` header. A
+ * request without that header, such as a health check from a load balancer, is answered.
+ *
+ * The request is refused, not sent on to HTTPS. A client that sends its token over plain HTTP has already
+ * exposed it, and a redirect would hide that mistake. A refusal also uses nothing from the request, so it
+ * cannot be made to send anyone to another site.
+ */
+@Component
+@ConditionalOnWebApplication
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+class HttpsOnlyFilter(
+  @param:Value("\${funding-data.https-only}") private val enabled: Boolean,
+  private val jsonMapper: JsonMapper,
+) : OncePerRequestFilter() {
+  override fun doFilterInternal(
+    request: HttpServletRequest,
+    response: HttpServletResponse,
+    filterChain: FilterChain,
+  ) {
+    if (enabled && request.getHeader("X-Forwarded-Proto").equals("http", ignoreCase = true)) {
+      response.writeProblem(jsonMapper, Problem(HttpStatus.FORBIDDEN, HTTPS_REQUIRED_TITLE, HTTPS_REQUIRED_DETAIL))
+      return
+    }
+    filterChain.doFilter(request, response)
+  }
+
+  companion object {
+    const val HTTPS_REQUIRED_TITLE = "HTTPS required"
+    const val HTTPS_REQUIRED_DETAIL =
+      "Call this API with https://. If you sent a token with this request, ask for a new one, " +
+        "because it may have been seen by others"
   }
 }
