@@ -28,11 +28,13 @@ postgres() {
   docker run --rm --interactive --env SOURCE_DATABASE_URL --env TARGET_DATABASE_URL postgres:18 "$@"
 }
 
+# Takes the name of the setting that holds the address, not the address itself. An address has a password
+# in it, and anything on a command line can be seen by other users of this computer.
 count_schemes() {
-  postgres sh -c 'psql --no-psqlrc --tuples-only --no-align --command "select count(*) from schemes" "$1"' sh "$1"
+  postgres sh -c 'psql --no-psqlrc --tuples-only --no-align --command "select count(*) from schemes" "$(printenv "$1")"' sh "$1"
 }
 
-source_count="$(count_schemes "$SOURCE_DATABASE_URL")"
+source_count="$(count_schemes SOURCE_DATABASE_URL)"
 if [ "$source_count" -eq 0 ]; then
   echo "The source has no schemes, so nothing was copied and the target is unchanged" >&2
   exit 1
@@ -60,7 +62,7 @@ fi
   echo "commit;"
 } | postgres sh -c 'psql --no-psqlrc --quiet --output /dev/null --set ON_ERROR_STOP=1 "$TARGET_DATABASE_URL"'
 
-target_count="$(count_schemes "$TARGET_DATABASE_URL")"
+target_count="$(count_schemes TARGET_DATABASE_URL)"
 if [ "$target_count" -ne "$source_count" ]; then
   echo "The source has $source_count schemes but the target now has $target_count. Check both databases" >&2
   exit 1
