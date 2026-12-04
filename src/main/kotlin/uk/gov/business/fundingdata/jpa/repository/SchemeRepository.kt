@@ -11,7 +11,10 @@ import uk.gov.business.fundingdata.dto.Scheme
  * Reads the funding schemes from the database, in the format the API publishes.
  *
  * The database builds each scheme as JSON, with the same SQL as the TypeScript API this replaces, so the two
- * publish the same thing. Database mapping classes will replace this when endpoints that change data are added.
+ * publish the same thing.
+ *
+ * Reads stay here when endpoints that change data are added. Those will use database mapping classes, but
+ * a scheme is spread over many tables, and this reads it in one query.
  */
 @Repository
 class SchemeRepository(

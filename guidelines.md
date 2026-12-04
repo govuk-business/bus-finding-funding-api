@@ -31,7 +31,9 @@ Alongside them:
 | `constants` | Fixed lists as Kotlin enums, and role names |
 | `config` | Spring configuration |
 
-The schemes are read with SQL that builds the published JSON in the database, carried over from the TypeScript API. Database mapping classes (JPA entities) will be added in `jpa` with the first endpoints that change data. Read a scheme through `SchemeRepository` until then.
+The schemes are read with SQL that builds the published JSON in the database, carried over from the TypeScript API. That stays: always read schemes through `SchemeRepository`.
+
+Database mapping classes (JPA entities) will be added in `jpa` with the first endpoints that change data, and are for changing data only. A scheme is spread over its own table, a details table for its type and seven list tables. Reading it through mapping classes would take many queries and could not be checked against the TypeScript API so directly. The SQL takes one query.
 
 ## Adding or changing an endpoint
 
