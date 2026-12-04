@@ -71,7 +71,7 @@ Once for each place the API runs:
 scripts/create-key.sh
 ```
 
-This writes `local/token-private.pem` and `local/token-public.pem`. The `local` folder is never committed. Give the API the public key in its `TOKEN_PUBLIC_KEY` setting. Keep the private key secret: anyone who has it can issue tokens. It must never be in a repository, a pull request or a ticket. Where the team keeps the private key for the Heroku app is still to be agreed.
+This writes `local/token-private.pem` and `local/token-public.pem`. The `local` folder is never committed. Give the API the public key in its `TOKEN_PUBLIC_KEY` setting. Keep the private key secret: anyone who has it can issue tokens. It must never be in a repository, a pull request or a ticket. For the Heroku app, the private key is kept as a secret in GitHub. See [Issue a token for a client on Heroku](#issue-a-token-for-a-client-on-heroku).
 
 ### Issue a token
 
@@ -84,6 +84,36 @@ This prints a token for that client, with the role `FUNDING_DATA__RO`, valid for
 A token cannot be withdrawn before it expires, other than by changing the key pair, which stops every token. So treat a token as a password: hold it only in the client's settings, and keep its life short.
 
 To replace a token before it expires, issue a new one and change the client's setting. Both work until the old one expires, so there is no break in service.
+
+### Issue a token for a client on Heroku
+
+On Heroku a token is issued by the **Issue a token** workflow, so that nobody sees the token or the private key it is signed with.
+
+1. In GitHub, go to **Actions > Issue a token > Run workflow**, and leave the branch as `main`.
+2. Choose the client, and how many days the token lasts.
+3. If the `tokens` environment asks for approval, another member of the team approves the run.
+
+The workflow signs a token, checks the API accepts it, and puts it in the client's setting on Heroku, which restarts the client. If the API refuses the token, the client is not given it. The summary of the run gives the date the token expires. Issue the next one before then.
+
+A client must be on the list in `scripts/install-token.sh`, with its Heroku app and the name of its setting, before it can be given a token. That list is changed by pull request.
+
+#### Setting it up
+
+This only needs doing once, by someone with admin access to this repository and access to the Heroku apps.
+
+1. In this repository, go to **Settings > Environments** and create an environment called `tokens`. Limit it to the `main` branch, and add the team as required reviewers so that each token needs a second person.
+2. Add an environment variable called `FUNDING_API_URL`: where the API runs, for example `https://example.herokuapp.com`.
+3. Create a Heroku API key for this workflow only. In Heroku, go to **Account settings > Applications > Authorizations > Create authorization**. Add it to the environment as a secret called `HEROKU_API_KEY`. It must be able to change the settings of each client's app.
+4. Make the key pair, store the private key as a secret, give the API the public key, then delete your copy:
+
+   ```sh
+   scripts/create-key.sh ~/funding-api-key
+   gh secret set TOKEN_PRIVATE_KEY --env tokens --repo govuk-business/bus-finding-funding-api < ~/funding-api-key/token-private.pem
+   heroku config:set TOKEN_PUBLIC_KEY="$(cat ~/funding-api-key/token-public.pem)" -a <the API's app>
+   rm -r ~/funding-api-key
+   ```
+
+GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there. To change the key pair, repeat step 4 and then issue each client a new token. Every token signed with the old key stops working as soon as the API has the new public key, so do it at a quiet time.
 
 ## Settings
 
