@@ -1,0 +1,189 @@
+# Architecture
+
+What the funding data API does, how a request passes through it, and why it is built the way it is.
+
+## What it is for
+
+GOV.UK Business is building Find funding, a website where a business answers a few questions and is shown the funding it could apply for: loans, grants and equity investment.
+
+This API holds the funding schemes and publishes them as JSON. Find funding is its only client today. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
+
+It is a prototype. It can only be read from: there is no way to change a scheme through the API yet.
+
+```mermaid
+flowchart LR
+    business([A business]) --> website["Find funding<br/>Node.js website"]
+    website -- "GET /v1/schemes<br/>with a token" --> api["Funding data API<br/>this repository"]
+    api --> database[("Postgres<br/>the schemes")]
+    workbook["One Platform schema workbook<br/>kept by TPX and DBT"] -. "imported by the<br/>TypeScript API for now" .-> database
+```
+
+The schemes come from a workbook kept by TPX and the Department for Business and Trade. Importing it is still done by the [TypeScript API](https://github.com/govuk-business/business-finding-funding-api) that this API replaces, and the schemes are copied across with `scripts/copy-schemes.sh`. Where the data comes from in future is being worked out in [FF-191](https://gov-uk.atlassian.net/browse/FF-191).
+
+## The parts
+
+| Part | What it is |
+| ---- | ---------- |
+| Language | Java 25 |
+| Framework | Spring Boot 4: Spring MVC for the endpoints, Spring Security for tokens |
+| Database | PostgreSQL 18, read with SQL through Spring's `JdbcClient` |
+| Database changes | Flyway, from the SQL files in `src/main/resources/db/migration` |
+| Specification | OpenAPI 3.1, produced from the code by springdoc and shown with Swagger UI |
+| Build | Gradle, with Spotless for the code style |
+| Tests | JUnit, against a real Postgres database started by Testcontainers |
+| Hosting | A container image. Heroku for the prototype, then the GOV.UK Business platform on AWS |
+
+## How a request passes through
+
+A request for schemes goes through the same steps every time.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant F as Filters
+    participant S as Spring Security
+    participant R as SchemeResource
+    participant V as SchemeService
+    participant P as SchemeRepository
+    participant D as Postgres
+    C->>F: GET /v1/schemes?type=loan, with a token
+    F->>S: adds headers, refuses plain HTTP
+    S->>R: checks the token and works out its roles
+    R->>V: checks the role and the filter names
+    V->>P: checks the types asked for
+    P->>D: one SQL query
+    D-->>P: each scheme, already as JSON
+    P-->>V: schemes
+    V-->>R: the list, with its count
+    R-->>C: 200, JSON
+```
+
+1. **Filters** (`config/ResponseHeadersFilter`, `config/HttpsOnlyFilter`) run first. They add the headers every response has, and refuse a request that arrived over plain HTTP.
+2. **Spring Security** (`config/ResourceServerConfiguration`) checks the token: its signature, that it has not expired, who issued it and who it is for. `config/TokenRolesConverter` turns the token's contents into roles. A request with no valid token stops here with status 401.
+3. **The resource** (`resource/SchemeResource`) is the endpoint. Spring checks the role named in its `@PreAuthorize` before the method runs. The method reads the request and calls the service. It holds no rules and no SQL.
+4. **The service** (`service/SchemeService`) holds the rules: which types are allowed, and what happens when a scheme does not exist.
+5. **The repository** (`jpa/repository/SchemeRepository`) runs one SQL query. The database builds each scheme as JSON, and the repository reads that into a `Scheme`.
+6. **Errors** take a different way back. An error in the request is an `ApiException`, and `resource/ApiExceptionHandler` turns it into a response. A refusal by a filter or by Spring Security is written by `config/ProblemWriter`.
+
+These are the layers in [Guidelines for developers](../guidelines.md#layers). The package names, and much of the structure, follow the Ministry of Justice's HMPPS services.
+
+## The data
+
+A scheme is spread over several tables, because loans, grants and equity investment have different details.
+
+```mermaid
+erDiagram
+    schemes ||--o| loan_details : "if a loan"
+    schemes ||--o| grant_details : "if a grant"
+    schemes ||--o| equity_details : "if equity"
+    schemes ||--o{ scheme_eligibility : "who can apply"
+    schemes ||--o{ scheme_sectors : "open to"
+    schemes ||--o{ scheme_purposes : "can be used for"
+    schemes ||--o{ scheme_areas : "available in"
+    scheme_areas }o--|| areas : "is one of"
+    areas ||--o{ county_districts : "a county's districts"
+```
+
+- **`schemes`** holds what every scheme has: its name, provider, summary, status, amounts and dates.
+- **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
+- **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
+- **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them.
+- **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
+
+The tables are created by the four Flyway files in `src/main/resources/db/migration`. They are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
+
+### Why the SQL builds the JSON
+
+`SchemeRepository` has one long query that returns each scheme as finished JSON. That is unusual in a Spring service, and deliberate.
+
+- It is the TypeScript API's query, unchanged, so the two publish the same thing and can be compared.
+- Reading a scheme through database mapping classes (JPA) would take a query for the scheme, one for its details and one for each of seven lists. The SQL takes one.
+
+Database mapping classes will come with the first endpoints that change data, and will be used for changing data only.
+
+## Who can call it
+
+Every request needs a token, apart from a short list of open paths: the health checks, `/info`, the specification and its documentation. The list is `OPEN_PATHS` in `config/ResourceServerConfiguration`. Anything not on it needs a token, so a new path is closed unless someone opens it.
+
+A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with a private key. The API holds only the public key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
+
+Each endpoint says which role it needs. There is one role, `FUNDING_DATA__RO`, which allows reading. A test fails the build if an endpoint has no role and is not on a short named list.
+
+| The request has | Status |
+| --------------- | ------ |
+| No token | 401, "Token required" |
+| A token that is expired, signed with another key, or for another service | 401, "Token not recognised" |
+| A valid token without the role | 403, "Not allowed" |
+| A valid token with the role | The endpoint runs |
+
+This is a stop-gap. When the API moves to AWS, tokens will come from a managed service. Two things change then: how a token is checked, and how its contents become roles. The endpoints and their roles stay the same.
+
+### Decisions that look odd until you know why
+
+- **CSRF protection is switched off.** It protects a site that a browser signs in to with a cookie. This API has no cookies and no sessions. A test checks that no response sets a cookie, so the decision is looked at again if that ever changes.
+- **Plain HTTP is refused, not sent on to HTTPS.** A client that sends its token over plain HTTP has already exposed it. A redirect would hide that mistake.
+- **A path that does not exist gets 401 without a token, not 404.** Nothing about the API is shown to a caller who has not proved who they are.
+
+## Errors
+
+Every error is JSON in the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format, with a `title`, a `status` and sometimes a `detail`.
+
+- **An error in the request** is a subclass of `ApiException`. That class is sealed: it lists every such error, and the build fails if one is added without `ApiExceptionHandler` saying which response it gets.
+- **An error Spring raises itself**, such as a method the API does not have, keeps its proper status.
+- **Anything else** is a failure of the API. It is logged, and the client gets status 500 with no detail.
+
+## The specification
+
+The OpenAPI specification is produced from the code, so it cannot drift from what the API does. The annotations on `SchemeResource` and on the records in `dto` supply the descriptions.
+
+A property that can be missing is marked `@Nullable` in the code. The specification is produced from the same mark, and a test checks every property of a scheme is either required or may be missing.
+
+## Settings
+
+Every setting is an environment variable, listed in `src/main/resources/application.yml` and in the [README](../README.md#settings). Nothing is read from anywhere else, so the same image runs on a laptop, on Heroku and on AWS.
+
+There are three Spring profiles:
+
+| Profile | What it changes | Used |
+| ------- | --------------- | ---- |
+| `dev` | Runs the migrations at start-up, and connects to the local database without encryption | On a laptop |
+| `test` | The same, for the tests | By the tests |
+| `release` | Runs the migrations, serves nothing, and stops | In the release step |
+
+## How it runs
+
+The `Dockerfile` builds two images from the same code:
+
+- **`web`** is the API.
+- **`release`** runs the database migrations and stops. It runs before a new version of the API goes live.
+
+The API keeps nothing in memory between requests and nothing on disk, so any number of copies can run side by side.
+
+It is not deployed yet. The plan is Heroku for the prototype, beside the TypeScript API, and then the GOV.UK Business platform on AWS. The [README](../README.md#deploy-to-heroku) lists what Heroku needs, and the [runbook](runbook.md) will hold how to look after it.
+
+## How it is tested
+
+The tests start the whole API and call it over HTTP, against a real Postgres database in Docker. There is no in-memory database and nothing is mocked: the SQL relies on Postgres, and the most likely mistakes are in how the parts fit together.
+
+Three things are worth knowing:
+
+- **The files in `src/test/resources/expected` are the TypeScript API's own responses.** The tests check this API returns exactly the same, so the two cannot drift while both exist.
+- **Each endpoint is tested in three groups:** security, validation and the working cases.
+- **Some tests guard a rule, not a feature.** One fails if an endpoint has no access rule. One fails if a fixed list in the code differs from its table. One fails if any response sets a cookie.
+
+## Decisions
+
+| Decision | Why | Where it is recorded |
+| -------- | --- | -------------------- |
+| Java on Spring Boot | Java is a core language in the GDS Way, and the developers joining the team are Java developers. The prototype was started in Kotlin and moved | [FF-208](https://gov-uk.atlassian.net/browse/FF-208) |
+| The structure of the HMPPS services, without their libraries | Their conventions are proven and open. Their build plugin and library are tied to HMPPS sign-in and hosting | [FF-207](https://gov-uk.atlassian.net/browse/FF-207) |
+| SQL for reading schemes | One query, and it can be checked against the TypeScript API | [Guidelines](../guidelines.md#layers) |
+| Tokens the team signs itself | A stop-gap until tokens come from a managed service on AWS | [README](../README.md#tokens) |
+| The same published JSON as the TypeScript API | Find funding can switch from one to the other by changing a setting | [README](../README.md#differences-from-the-typescript-api) |
+
+## What is not here yet
+
+- Endpoints that change data, and the database mapping classes they need.
+- The import of the One Platform schema workbook.
+- Deployment to Heroku, and then to AWS.
+- A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).
