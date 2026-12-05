@@ -52,7 +52,13 @@ public class ResourceServerConfiguration {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, TokenRolesConverter tokenRolesConverter) {
         return http
-                // The API keeps no sessions and has no forms, so there is nothing for these to protect.
+                // CSRF protection is for a site that a browser signs in to. The browser sends its cookie with
+                // every request, so another site can make it send a request the person did not intend. This
+                // API has no cookies and no sessions. A client proves who it is with a token that it puts in
+                // a header itself, which a browser never does unasked. So there is nothing for the protection
+                // to protect. Left on, it would start a session for a caller with no token, and refuse them
+                // with status 403 where 401 is right. ResponseHeadersTest checks that no response sets a
+                // cookie. If that ever changes, look at this again.
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests.requestMatchers(OPEN_PATHS.toArray(String[]::new))

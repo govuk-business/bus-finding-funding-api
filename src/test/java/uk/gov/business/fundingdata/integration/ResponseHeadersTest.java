@@ -2,7 +2,9 @@ package uk.gov.business.fundingdata.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.reactive.server.WebTestClient;
 
 class ResponseHeadersTest extends IntegrationTestBase {
 
@@ -66,6 +68,28 @@ class ResponseHeadersTest extends IntegrationTestBase {
                         "Content-Security-Policy",
                         policy -> assertThat(policy)
                                 .contains("script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'"));
+    }
+
+    // CSRF protection is switched off, which is only right while the API keeps nothing in the browser. See
+    // ResourceServerConfiguration. If this fails, a cookie or a session has been added, and that decision
+    // must be looked at again.
+    @Test
+    void noResponseSetsCookie() {
+        List<WebTestClient.RequestHeadersSpec<?>> requests = List.of(
+                webTestClient.get().uri("/v1/schemes").headers(setAuthorisation()),
+                webTestClient.get().uri("/v1/schemes"),
+                webTestClient.get().uri("/v1/schemes").header("Authorization", "Bearer not-a-token"),
+                webTestClient.post().uri("/v1/schemes"),
+                webTestClient.post().uri("/v1/schemes").headers(setAuthorisation()),
+                webTestClient.delete().uri("/v1/schemes/example-growth-loan"),
+                webTestClient.get().uri("/docs"),
+                webTestClient.get().uri("/swagger-ui/index.html"),
+                webTestClient.get().uri("/openapi.json"),
+                webTestClient.get().uri("/health"));
+
+        for (var request : requests) {
+            request.exchange().expectHeader().doesNotExist("Set-Cookie");
+        }
     }
 
     @Test

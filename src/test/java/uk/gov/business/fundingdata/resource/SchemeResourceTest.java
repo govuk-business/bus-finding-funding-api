@@ -43,6 +43,28 @@ class SchemeResourceTest extends IntegrationTestBase {
                 assertSecured("/v1/schemes?type=loan");
             }
 
+            // A request that would change data is asked for a token like any other. It is not refused for a
+            // different reason first.
+            @Test
+            void requestThatIsNotGetNeedsTokenLikeAnyOther() {
+                expectProblem(webTestClient.post().uri("/v1/schemes").exchange(), 401, "Token required");
+                expectProblem(
+                        webTestClient
+                                .delete()
+                                .uri("/v1/schemes/example-growth-loan")
+                                .exchange(),
+                        401,
+                        "Token required");
+                expectProblem(
+                        webTestClient
+                                .post()
+                                .uri("/v1/schemes")
+                                .header("Authorization", "Bearer not-a-token")
+                                .exchange(),
+                        401,
+                        "Token not recognised");
+            }
+
             @Test
             void roleCanBeGivenWithOrWithoutTheRolePrefix() {
                 webTestClient
