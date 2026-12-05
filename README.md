@@ -2,7 +2,7 @@
 
 A read-only JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It was started in Kotlin and is being moved to Java, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). The API itself is now Java. The tests are still Kotlin and are converted next, and until then some of this README still describes Kotlin.
+This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
 
 It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
 
@@ -29,16 +29,16 @@ New to the code? Read [guidelines.md](guidelines.md) first.
 
 ## How the code is organised
 
-The layout follows the Ministry of Justice's HMPPS Kotlin services. [guidelines.md](guidelines.md) explains the conventions.
+The layout follows the Ministry of Justice's HMPPS services, which are written in Kotlin. Their structure and conventions are kept here in Java. [guidelines.md](guidelines.md) explains them.
 
 | Folder or file | Purpose |
 | -------------- | ------- |
-| `src/main/kotlin/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/kotlin/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
-| `src/main/kotlin/.../jpa/repository` | Reads the schemes from the database |
-| `src/main/kotlin/.../dto` | The published format of a scheme and of an error |
-| `src/main/kotlin/.../constants` | Fixed lists, such as the types of funding, and the role names |
-| `src/main/kotlin/.../config` | Settings: token checking, response headers, the specification and the database address |
+| `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
+| `src/main/java/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
+| `src/main/java/.../jpa/repository` | Reads the schemes from the database |
+| `src/main/java/.../dto` | The published format of a scheme and of an error |
+| `src/main/java/.../constants` | Fixed lists, such as the types of funding, and the role names |
+| `src/main/java/.../config` | Settings: token checking, response headers, the specification and the database address |
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
 | `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
@@ -187,7 +187,7 @@ GitHub Actions builds the images and checks the API starts, answers a request wi
 
 | Command | What it does |
 | ------- | ------------ |
-| `./gradlew ktlintCheck` | Checks the code style. `./gradlew ktlintFormat` fixes most problems |
+| `./gradlew spotlessCheck` | Checks the code style. `./gradlew spotlessApply` formats the code to match |
 | `./gradlew test` | Runs the tests. They need Docker running, because they start their own Postgres database |
 | `./gradlew build` | Compiles, runs the tests and builds `build/libs/app.jar` |
 
