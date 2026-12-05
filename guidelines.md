@@ -1,17 +1,17 @@
 # Guidelines for developers
 
-How the funding data API is put together, and the conventions to follow when changing it. They are taken from the Ministry of Justice's HMPPS Kotlin services, so anyone who has worked on those should feel at home.
+How the funding data API is put together, and the conventions to follow when changing it. They are taken from the Ministry of Justice's HMPPS services. Those are written in Kotlin and this is Java, but the structure is the same, so anyone who has worked on them should feel at home.
 
 ## The stack
 
-- **Language:** Kotlin, on Java 25
+- **Language:** Java 25
 - **Framework:** Spring Boot, with Spring Security for tokens
 - **Database:** PostgreSQL, changed only by Flyway migrations
 - **Build:** Gradle, through `./gradlew`
-- **Code style:** ktlint, with the settings in `.editorconfig`
+- **Code style:** Spotless, with palantir-java-format
 - **Documentation:** OpenAPI, produced from the code by springdoc
 
-We use Spring Boot directly. We do not use the HMPPS Gradle plugin or the HMPPS Kotlin library, because they are tied to HMPPS sign-in and hosting.
+We use Spring Boot directly. We do not use the HMPPS Gradle plugin or the HMPPS library, because they are tied to HMPPS sign-in and hosting.
 
 ## Layers
 
@@ -28,7 +28,7 @@ Alongside them:
 | Package | What belongs there |
 | ------- | ------------------ |
 | `dto` | The published format of requests and responses, with their OpenAPI descriptions |
-| `constants` | Fixed lists as Kotlin enums, and role names |
+| `constants` | Fixed lists as enums, and role names |
 | `config` | Spring configuration |
 
 The schemes are read with SQL that builds the published JSON in the database, carried over from the TypeScript API. That stays: always read schemes through `SchemeRepository`.
@@ -37,9 +37,9 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 ## Adding or changing an endpoint
 
-1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.kt`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
+1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.java`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
 2. Describe it for the specification: `@Operation` with a summary, the role it needs and every response, including the error responses.
-3. Throw an exception for an error, and turn it into a problem response in `ApiExceptionHandler`. Do not build error responses in the endpoint.
+3. Throw an exception for an error in the request. Make it a subclass of `ApiException` and add it to the list that class permits. The build then fails until `ApiExceptionHandler` says which response it gets. Do not build error responses in the endpoint.
 4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups, as `SchemeResourceTest` does:
    - **Security:** no token, an expired or wrongly signed token, a token without the role
    - **Validation:** every way the request can be wrong
@@ -55,14 +55,16 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 - The tests need Docker, because `PostgresTestContainer` starts a real Postgres database. There is no in-memory database: the SQL relies on Postgres.
 - `IntegrationTestBase` loads the made-up example schemes in `src/test/resources/db/example-schemes.sql` before each test, so a test can change the data without affecting the next.
-- `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation(roles = listOf(...))` for other roles.
+- `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation("A_ROLE")` for other roles. To check a token is refused, change one thing about a good one, for example `token().issuer("someone-else").sign()`.
 - The files in `src/test/resources/expected` are the TypeScript API's responses. While both APIs exist, a change to the published format must be made in both.
 
 ## Code style
 
-- Run `./gradlew ktlintFormat` before you commit. `./gradlew ktlintCheck` runs in GitHub Actions.
-- Two-space indents and a 120 character line, as in `.editorconfig`.
-- Use Kotlin's null safety: a property that can be missing is nullable, and left out of the JSON.
+- Run `./gradlew spotlessApply` before you commit. It formats the code, so there is nothing to argue about. `./gradlew spotlessCheck` runs in GitHub Actions and with every build.
+- Four-space indents and a 120 character line.
+- The compiler's warnings fail the build. Fix the cause, and do not switch a warning off without a comment saying why.
+- A value is never null unless it is marked `@Nullable`. Every package says so in its `package-info.java`. A property that can be missing is marked `@Nullable`, is left out of the JSON, and is described that way in the specification.
+- Use what Java 25 offers where it makes the code clearer: records for values, text blocks for SQL and JSON, sealed classes for a closed list, and `var` where the type is plain from the line.
 - Comments say why, in plain English, for the next developer.
 
 ## Tokens and secrets

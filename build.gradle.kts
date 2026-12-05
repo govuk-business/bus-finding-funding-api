@@ -1,11 +1,9 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
-  kotlin("jvm") version "2.4.21"
-  kotlin("plugin.spring") version "2.4.21"
+  java
   id("org.springframework.boot") version "4.2.0"
-  id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+  id("com.diffplug.spotless") version "8.12.0"
 }
 
 group = "uk.gov.business"
@@ -25,9 +23,9 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   implementation("org.springframework.boot:spring-boot-starter-flyway")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
-  implementation("org.jetbrains.kotlin:kotlin-reflect")
-  implementation("tools.jackson.module:jackson-module-kotlin")
   implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+  // Marks which values can be null. The specification uses the same marks to say which properties can be left out.
+  implementation("org.jspecify:jspecify")
 
   runtimeOnly("org.flywaydb:flyway-database-postgresql")
   runtimeOnly("org.postgresql:postgresql")
@@ -36,16 +34,29 @@ dependencies {
   testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
   testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
   testImplementation("org.springframework.security:spring-security-test")
-  testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
   testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-kotlin {
-  jvmToolchain(25)
-  compilerOptions {
-    jvmTarget = JvmTarget.JVM_25
-    freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property")
+java {
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(25)
+  }
+}
+
+tasks.withType<JavaCompile> {
+  // Reports anything questionable in the Java, and fails the build on it. Two checks are left out: one is
+  // about annotations no tool here reads, and the other asks every exception for a version number that is
+  // only used when objects are saved to a file, which this API never does.
+  options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror"))
+}
+
+// The Java code style. "./gradlew spotlessApply" formats the code, and the build fails if it is not formatted.
+spotless {
+  java {
+    palantirJavaFormat("2.103.0")
+    removeUnusedImports()
+    formatAnnotations()
   }
 }
 

@@ -1,6 +1,5 @@
-# Gradle and Kotlin
+# Gradle
 .gradle/
-.kotlin/
 build/
 out/
 
