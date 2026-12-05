@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 class DatabaseUrlTest {
   @Test
   fun `a database address in Heroku's format is split into its parts`() {
-    assertThat(databaseSettings("postgres://a-user:s3cret%2Fpass@db.example.com:5433/funding")).isEqualTo(
+    assertThat(DatabaseUrl.settings("postgres://a-user:s3cret%2Fpass@db.example.com:5433/funding")).isEqualTo(
       mapOf(
         "DATABASE_HOST" to "db.example.com",
         "DATABASE_PORT" to "5433",
@@ -20,12 +20,12 @@ class DatabaseUrlTest {
 
   @Test
   fun `the usual port is used when none is given`() {
-    assertThat(databaseSettings("postgresql://user:pass@db.example.com/funding")["DATABASE_PORT"]).isEqualTo("5432")
+    assertThat(DatabaseUrl.settings("postgresql://user:pass@db.example.com/funding")["DATABASE_PORT"]).isEqualTo("5432")
   }
 
   @Test
   fun `a plus sign in a password is kept, not read as a space`() {
-    val settings = databaseSettings("postgres://a+user:pa+ss%2Bw%20rd@db.example.com/funding")
+    val settings = DatabaseUrl.settings("postgres://a+user:pa+ss%2Bw%20rd@db.example.com/funding")
 
     assertThat(settings["DATABASE_USERNAME"]).isEqualTo("a+user")
     assertThat(settings["DATABASE_PASSWORD"]).isEqualTo("pa+ss+w rd")
@@ -39,7 +39,7 @@ class DatabaseUrlTest {
       "postgres://user:s3cret%@db.example.com/funding",
       "postgres://user:s3cret[@db.example.com/funding",
     )) {
-      assertThatThrownBy { databaseSettings(address) }
+      assertThatThrownBy { DatabaseUrl.settings(address) }
         .isInstanceOf(IllegalArgumentException::class.java)
         .hasMessage("DATABASE_URL is not a valid address")
         .hasNoCause()
@@ -48,9 +48,9 @@ class DatabaseUrlTest {
 
   @Test
   fun `an address that is not a Postgres database is refused, without repeating the password`() {
-    assertThatThrownBy { databaseSettings("mysql://user:s3cret@db.example.com/funding") }
+    assertThatThrownBy { DatabaseUrl.settings("mysql://user:s3cret@db.example.com/funding") }
       .hasMessage("DATABASE_URL must start with postgres://")
-    assertThatThrownBy { databaseSettings("postgres://user:s3cret@db.example.com") }
+    assertThatThrownBy { DatabaseUrl.settings("postgres://user:s3cret@db.example.com") }
       .hasMessage("DATABASE_URL has no database name")
   }
 }

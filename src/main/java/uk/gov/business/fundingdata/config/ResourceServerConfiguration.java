@@ -1,0 +1,131 @@
+package uk.gov.business.fundingdata.config;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.List;
+import java.util.function.Predicate;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+import uk.gov.business.fundingdata.dto.Problem;
+import uk.gov.business.fundingdata.resource.ApiExceptionHandler;
+
+/**
+ * Every request needs a valid token, apart from the open paths listed here. Each endpoint then states the
+ * role it needs with {@code @PreAuthorize}, and a test fails if one does not.
+ */
+@Configuration
+@ConditionalOnWebApplication
+@EnableMethodSecurity
+public class ResourceServerConfiguration {
+
+    /** The paths that need no token: the health check, build details, the specification and its documentation. */
+    public static final List<String> OPEN_PATHS = List.of(
+            "/", "/robots.txt", "/health/**", "/info", "/openapi.json", "/openapi.json/**", "/docs", "/swagger-ui/**");
+
+    private final ProblemWriter problemWriter;
+
+    public ResourceServerConfiguration(ProblemWriter problemWriter) {
+        this.problemWriter = problemWriter;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, TokenRolesConverter tokenRolesConverter) {
+        return http
+                // The API keeps no sessions and has no forms, so there is nothing for these to protect.
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(requests -> requests.requestMatchers(OPEN_PATHS.toArray(String[]::new))
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
+                .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(tokenRolesConverter))
+                        .authenticationEntryPoint(this::unauthorised)
+                        .accessDeniedHandler(this::forbidden))
+                .exceptionHandling(handling ->
+                        handling.authenticationEntryPoint(this::unauthorised).accessDeniedHandler(this::forbidden))
+                .build();
+    }
+
+    /**
+     * Checks a token's signature against our public key, then that it has not expired, was issued by us and
+     * is for this API.
+     *
+     * <p>This will change when tokens come from an AWS managed service. Such a service publishes its keys at
+     * an address and replaces them from time to time, so the key will be fetched, not held in a setting. The
+     * audience check will need looking at again too: not every service puts an audience in its tokens.
+     */
+    @Bean
+    public JwtDecoder jwtDecoder(TokenProperties properties) {
+        var decoder = NimbusJwtDecoder.withPublicKey(properties.rsaPublicKey())
+                .signatureAlgorithm(SignatureAlgorithm.RS256)
+                .build();
+
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(List.of(
+                new JwtTimestampValidator(),
+                new JwtIssuerValidator(properties.issuer()),
+                claimValidator("A token must have an expiry time", jwt -> jwt.getExpiresAt() != null),
+                claimValidator("The token is not for this API", jwt -> isFor(jwt, properties.audience())))));
+        return decoder;
+    }
+
+    private static boolean isFor(Jwt jwt, String audience) {
+        return jwt.getAudience() != null && jwt.getAudience().contains(audience);
+    }
+
+    private static OAuth2TokenValidator<Jwt> claimValidator(String description, Predicate<Jwt> valid) {
+        return jwt -> valid.test(jwt)
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", description, null));
+    }
+
+    // No token, or one that is not valid: status 401, with the header that says a Bearer token is needed.
+    // The header is set here, as the TypeScript API sets it. Spring Security's own would also point clients
+    // to a page of details about this API's token issuer, which there is not one of yet.
+    private void unauthorised(HttpServletRequest request, HttpServletResponse response, AuthenticationException e)
+            throws IOException {
+        var authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        var missing = authorization == null || authorization.isBlank();
+
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, missing ? "Bearer" : "Bearer error=\"invalid_token\"");
+        problemWriter.write(
+                response,
+                missing
+                        ? new Problem(
+                                HttpStatus.UNAUTHORIZED,
+                                "Token required",
+                                "Send your token in the Authorization header, as the word Bearer followed by the token")
+                        : new Problem(HttpStatus.UNAUTHORIZED, "Token not recognised"));
+    }
+
+    // The token is valid, but does not have the role the endpoint needs.
+    private void forbidden(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
+            throws IOException {
+        problemWriter.write(
+                response,
+                new Problem(
+                        HttpStatus.FORBIDDEN,
+                        ApiExceptionHandler.FORBIDDEN_TITLE,
+                        ApiExceptionHandler.FORBIDDEN_DETAIL));
+    }
+}

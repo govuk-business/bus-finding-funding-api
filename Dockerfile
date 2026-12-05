@@ -1,7 +1,7 @@
 # The funding data API as a container image. See "Run it in Docker" in
 # README.md.
 #
-# Built in stages: the build stage compiles the Kotlin, and the final images
+# Built in stages: the build stage compiles the Java, and the final images
 # hold only the Java runtime and the API. There are two final images from the
 # same files:
 #
@@ -11,7 +11,7 @@
 # The base images are pinned to a digest. Dependabot keeps them up to date
 # (see .github/dependabot.yml).
 
-# Stage: compile the Kotlin and build the jar
+# Stage: compile the Java and build the jar
 FROM eclipse-temurin:25-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS build
 
 WORKDIR /build

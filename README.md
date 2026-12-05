@@ -2,7 +2,7 @@
 
 A read-only JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in [Kotlin](https://kotlinlang.org/) and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). The decision to use Kotlin is [FF-208](https://gov-uk.atlassian.net/browse/FF-208).
+This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It was started in Kotlin and is being moved to Java, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). The API itself is now Java. The tests are still Kotlin and are converted next, and until then some of this README still describes Kotlin.
 
 It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
 
