@@ -29,7 +29,8 @@ jobs:
       # Also checks the Gradle wrapper in the repository is a genuine one.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - run: ./gradlew ktlintCheck
+      # The code style.
+      - run: ./gradlew spotlessCheck
 
       - run: ./gradlew build
 

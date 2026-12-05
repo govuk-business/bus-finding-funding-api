@@ -1,0 +1,55 @@
+name: Issue a token
+
+# Issues a token for a client of the API and puts it straight into the
+# client's Heroku setting. Nobody sees the token, or the private key it is
+# signed with: the key is a secret of the "tokens" environment, and GitHub
+# does not show a secret to anyone once it is stored. See "Issue a token for
+# a client on Heroku" in README.md.
+#
+# It is started by hand, from the Actions tab. The "tokens" environment only
+# gives its secrets to a run on main, and can ask a second person to approve
+# each run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      client:
+        description: The client the token is for
+        required: true
+        type: choice
+        options:
+          - find-funding
+      days:
+        description: How many days the token lasts, from 1 to 366
+        required: true
+        default: "90"
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    name: Issue a token for ${{ inputs.client }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: tokens
+    # One at a time, so that two runs cannot leave the client with the older
+    # of two tokens.
+    concurrency:
+      group: issue-token
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What was typed into the form is passed as settings, not written into
+      # the command, so none of it can be run as a command.
+      - run: scripts/install-token.sh
+        env:
+          CLIENT: ${{ inputs.client }}
+          DAYS: ${{ inputs.days }}
+          TOKEN_PRIVATE_KEY: ${{ secrets.TOKEN_PRIVATE_KEY }}
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          FUNDING_API_URL: ${{ vars.FUNDING_API_URL }}

@@ -28,13 +28,43 @@ postgres() {
   docker run --rm --interactive --env SOURCE_DATABASE_URL --env TARGET_DATABASE_URL postgres:18 "$@"
 }
 
+# Takes the name of the setting that holds the address, not the address itself. An address has a password
+# in it, and anything on a command line can be seen by other users of this computer.
+count_schemes() {
+  postgres sh -c 'psql --no-psqlrc --tuples-only --no-align --command "select count(*) from schemes" "$(printenv "$1")"' sh "$1"
+}
+
+source_count="$(count_schemes SOURCE_DATABASE_URL)"
+if [ "$source_count" -eq 0 ]; then
+  echo "The source has no schemes, so nothing was copied and the target is unchanged" >&2
+  exit 1
+fi
+
+# The schemes are public, but the files are still removed when the script ends.
+dump="$(mktemp)"
+trap 'rm -f "$dump" "$dump.log"' EXIT
+
+# Postgres's own copy format. Each table arrives as one statement, so text with line breaks is kept, and a
+# scheme can be replaced by one that comes later in the table.
+#
+# pg_dump always warns that the schemes table refers to itself, and that the copy might not load. It does
+# load, for the reason above, so what pg_dump says is only shown if it fails.
+if ! postgres sh -c 'pg_dump --data-only "$@" "$SOURCE_DATABASE_URL"' sh "${table_args[@]}" > "$dump" 2> "$dump.log"; then
+  cat "$dump.log" >&2
+  exit 1
+fi
+
+# One transaction, so the target is never left half copied.
 {
-  # One transaction, so the target is never left half copied.
   echo "begin;"
   echo "delete from schemes;"
-  postgres sh -c 'pg_dump --data-only --column-inserts "$@" "$SOURCE_DATABASE_URL"' sh "${table_args[@]}" |
-    grep '^INSERT INTO'
+  cat "$dump"
   echo "commit;"
-} | postgres sh -c 'psql --quiet --set ON_ERROR_STOP=1 "$TARGET_DATABASE_URL"'
+} | postgres sh -c 'psql --no-psqlrc --quiet --output /dev/null --set ON_ERROR_STOP=1 "$TARGET_DATABASE_URL"'
 
-postgres sh -c 'psql --tuples-only --command "select count(*) || '"' schemes copied'"' from schemes" "$TARGET_DATABASE_URL"'
+target_count="$(count_schemes TARGET_DATABASE_URL)"
+if [ "$target_count" -ne "$source_count" ]; then
+  echo "The source has $source_count schemes but the target now has $target_count. Check both databases" >&2
+  exit 1
+fi
+echo "$target_count schemes copied"

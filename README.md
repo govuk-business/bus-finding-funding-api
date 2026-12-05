@@ -2,7 +2,7 @@
 
 A read-only JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in [Kotlin](https://kotlinlang.org/) and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). The decision to use Kotlin is [FF-208](https://gov-uk.atlassian.net/browse/FF-208).
+This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
 
 It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
 
@@ -29,16 +29,16 @@ New to the code? Read [guidelines.md](guidelines.md) first.
 
 ## How the code is organised
 
-The layout follows the Ministry of Justice's HMPPS Kotlin services. [guidelines.md](guidelines.md) explains the conventions.
+The layout follows the Ministry of Justice's HMPPS services, which are written in Kotlin. Their structure and conventions are kept here in Java. [guidelines.md](guidelines.md) explains them.
 
 | Folder or file | Purpose |
 | -------------- | ------- |
-| `src/main/kotlin/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/kotlin/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
-| `src/main/kotlin/.../jpa/repository` | Reads the schemes from the database |
-| `src/main/kotlin/.../dto` | The published format of a scheme and of an error |
-| `src/main/kotlin/.../constants` | Fixed lists, such as the types of funding, and the role names |
-| `src/main/kotlin/.../config` | Settings: token checking, response headers, the specification and the database address |
+| `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
+| `src/main/java/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
+| `src/main/java/.../jpa/repository` | Reads the schemes from the database |
+| `src/main/java/.../dto` | The published format of a scheme and of an error |
+| `src/main/java/.../constants` | Fixed lists, such as the types of funding, and the role names |
+| `src/main/java/.../config` | Settings: token checking, response headers, the specification and the database address |
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
 | `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
@@ -53,7 +53,7 @@ A client sends a token with every request for schemes:
 curl -H "Authorization: Bearer $FUNDING_API_TOKEN" http://localhost:8080/v1/schemes
 ```
 
-A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead, and only `TokenRolesConverter` and the settings should need to change.
+A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead. Two things will change then: how a token is checked (`jwtDecoder` in `ResourceServerConfiguration`), because such a service publishes its keys at an address and replaces them from time to time, and how a token's contents become roles (`TokenRolesConverter`). The endpoints and their roles should not need to change.
 
 The API refuses a token, with status 401, unless it:
 
@@ -71,7 +71,7 @@ Once for each place the API runs:
 scripts/create-key.sh
 ```
 
-This writes `local/token-private.pem` and `local/token-public.pem`. The `local` folder is never committed. Give the API the public key in its `TOKEN_PUBLIC_KEY` setting. Keep the private key secret: anyone who has it can issue tokens. It must never be in a repository, a pull request or a ticket. Where the team keeps the private key for the Heroku app is still to be agreed.
+This writes `local/token-private.pem` and `local/token-public.pem`. The `local` folder is never committed. Give the API the public key in its `TOKEN_PUBLIC_KEY` setting. Keep the private key secret: anyone who has it can issue tokens. It must never be in a repository, a pull request or a ticket. For the Heroku app, the private key is kept as a secret in GitHub. See [Issue a token for a client on Heroku](#issue-a-token-for-a-client-on-heroku).
 
 ### Issue a token
 
@@ -85,6 +85,36 @@ A token cannot be withdrawn before it expires, other than by changing the key pa
 
 To replace a token before it expires, issue a new one and change the client's setting. Both work until the old one expires, so there is no break in service.
 
+### Issue a token for a client on Heroku
+
+On Heroku a token is issued by the **Issue a token** workflow, so that nobody sees the token or the private key it is signed with.
+
+1. In GitHub, go to **Actions > Issue a token > Run workflow**, and leave the branch as `main`.
+2. Choose the client, and how many days the token lasts.
+3. If the `tokens` environment asks for approval, another member of the team approves the run.
+
+The workflow signs a token, checks the API accepts it, and puts it in the client's setting on Heroku, which restarts the client. If the API refuses the token, the client is not given it. The summary of the run gives the date the token expires. Issue the next one before then.
+
+A client must be on the list in `scripts/install-token.sh`, with its Heroku app and the name of its setting, before it can be given a token. That list is changed by pull request.
+
+#### Setting it up
+
+This only needs doing once, by someone with admin access to this repository and access to the Heroku apps.
+
+1. In this repository, go to **Settings > Environments** and create an environment called `tokens`. Limit it to the `main` branch, and add the team as required reviewers so that each token needs a second person.
+2. Add an environment variable called `FUNDING_API_URL`: where the API runs, for example `https://example.herokuapp.com`.
+3. Create a Heroku API key for this workflow only. In Heroku, go to **Account settings > Applications > Authorizations > Create authorization**. Add it to the environment as a secret called `HEROKU_API_KEY`. It must be able to change the settings of each client's app. An authorisation made this way can do whatever your own account can, on every app you can reach, and stops working if your account is closed. If the team is given a Heroku account for automation that can only reach the clients' apps, use that.
+4. Make the key pair, store the private key as a secret, give the API the public key, then delete your copy:
+
+   ```sh
+   scripts/create-key.sh ~/funding-api-key
+   gh secret set TOKEN_PRIVATE_KEY --env tokens --repo govuk-business/bus-finding-funding-api < ~/funding-api-key/token-private.pem
+   heroku config:set TOKEN_PUBLIC_KEY="$(cat ~/funding-api-key/token-public.pem)" -a <the API's app>
+   rm -r ~/funding-api-key
+   ```
+
+GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there. To change the key pair, repeat step 4 and then issue each client a new token. Every token signed with the old key stops working as soon as the API has the new public key, so do it at a quiet time.
+
 ## Settings
 
 All settings are environment variables. `src/main/resources/application.yml` lists them in one place.
@@ -97,7 +127,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
 | `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
-| `HTTPS_REDIRECT` | `true` sends plain HTTP requests to HTTPS. Set it on Heroku |
+| `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it on Heroku |
 | `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
 | `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the API was built from, shown at `/info`. The container image sets them |
 
@@ -157,7 +187,7 @@ GitHub Actions builds the images and checks the API starts, answers a request wi
 
 | Command | What it does |
 | ------- | ------------ |
-| `./gradlew ktlintCheck` | Checks the code style. `./gradlew ktlintFormat` fixes most problems |
+| `./gradlew spotlessCheck` | Checks the code style. `./gradlew spotlessApply` formats the code to match |
 | `./gradlew test` | Runs the tests. They need Docker running, because they start their own Postgres database |
 | `./gradlew build` | Compiles, runs the tests and builds `build/libs/app.jar` |
 
@@ -214,7 +244,7 @@ The API writes to standard output: a few lines when it starts, and the details o
 Deployment is not set up yet. It needs a second Heroku app, with its own Postgres database, which the team has still to create. What it will need:
 
 - the `web` and `release` images pushed to Heroku's container registry, which only takes images built for `x86_64`. GitHub's runners build those
-- `TOKEN_PUBLIC_KEY` and `HTTPS_REDIRECT=true` under **Settings > Config Vars**. Heroku Postgres sets `DATABASE_URL`
+- `TOKEN_PUBLIC_KEY` and `HTTPS_ONLY=true` under **Settings > Config Vars**. Heroku Postgres sets `DATABASE_URL`
 - `JAVA_TOOL_OPTIONS` set to `-Xmx300m -Xss512k -XX:CICompilerCount=2` on a 512 MB dyno. These are the limits Heroku's own Java support uses for that size. Java cannot see a dyno's memory limit for itself
 - the API to start listening within Heroku's 60 second limit. Migrations are in the release step so they do not count towards it
 
@@ -226,14 +256,16 @@ The scheme JSON, the filters and the error format are the same. These are differ
 - `/health` returns `"status":"UP"`, Spring Boot's format, not `{"status":"ok"}`
 - `/info`, `/health/liveness` and `/health/readiness` are new
 - a request that is not a `GET` gets status 405, not 404
+- a request that asks for a format other than JSON, for example `Accept: text/html`, gets status 406. The TypeScript API sends JSON whatever is asked for
 - a path that does not exist gets status 401 without a token, and 404 with one
+- a plain HTTP request is refused with status 403, not sent on to HTTPS. A client that sends its token over plain HTTP has already exposed it, and a redirect would hide that mistake
 - Swagger UI is served by the API itself, not loaded from a CDN, and `/docs` redirects to `/swagger-ui/index.html`
 - the specification is produced from the code. It describes the same API, but is not the same file
 - the specification is checked by our own test, not with the `swagger-parser` library the HMPPS services use, because that library cannot yet be loaded alongside the version of springdoc used here
 
 ## Repository settings
 
-To be set up to match the TypeScript API's repository: a protected `main`, required checks, code owners, Dependabot, secret scanning and CodeQL. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
+The settings match the TypeScript API's repository: a protected `main` that needs a pull request, a code owner's review and the `test` check, with Dependabot, secret scanning and CodeQL turned on. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
 
 ## Acknowledgements
 
