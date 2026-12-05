@@ -41,22 +41,50 @@ class ResponseHeadersTest : IntegrationTestBase() {
   }
 
   @Test
-  fun `plain HTTP requests are answered when the HTTPS redirect is off`() {
+  fun `plain HTTP requests are answered when HTTPS only is off`() {
     webTestClient.get().uri("/health").header("X-Forwarded-Proto", "http").exchange().expectStatus().isOk
   }
 }
 
-@TestPropertySource(properties = ["funding-data.https-redirect=true"])
-class HttpsRedirectTest : IntegrationTestBase() {
+@TestPropertySource(properties = ["funding-data.https-only=true"])
+class HttpsOnlyTest : IntegrationTestBase() {
   @Test
-  fun `plain HTTP requests are redirected to HTTPS`() {
-    webTestClient.get().uri("/v1/schemes?type=loan").header("X-Forwarded-Proto", "http").exchange()
-      .expectStatus().isEqualTo(301)
-      .expectHeader().value("Location") { assertThat(it).matches("https://localhost:\\d+/v1/schemes\\?type=loan") }
+  fun `a plain HTTP request is refused, not redirected, even with a valid token`() {
+    webTestClient.get().uri("/v1/schemes?type=loan").header("X-Forwarded-Proto", "http")
+      .headers(setAuthorisation()).exchange()
+      .expectStatus().isForbidden
+      .expectHeader().contentType("application/problem+json")
+      .expectHeader().valueEquals("Cache-Control", "no-store")
+      .expectHeader().valueEquals("X-Robots-Tag", "noindex, nofollow")
+      .expectHeader().valueEquals("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+      .expectHeader().doesNotExist("Location")
+      .expectBody()
+      .jsonPath("$.title").isEqualTo("HTTPS required")
+      .jsonPath("$.status").isEqualTo(403)
+      .jsonPath("$.detail").value<String> { assertThat(it).startsWith("Call this API with https://") }
+  }
+
+  @Test
+  fun `the response uses nothing from the request`() {
+    webTestClient.get().uri("/v1/schemes?next=https://example.com").header("X-Forwarded-Proto", "http")
+      .header("X-Forwarded-Host", "example.com").exchange()
+      .expectStatus().isForbidden
+      .expectHeader().doesNotExist("Location")
+      .expectBody(String::class.java).value { assertThat(it).doesNotContain("example.com") }
+  }
+
+  @Test
+  fun `the open paths are refused over plain HTTP too`() {
+    webTestClient.get().uri("/health").header("X-Forwarded-Proto", "HTTP").exchange().expectStatus().isForbidden
   }
 
   @Test
   fun `HTTPS requests are answered`() {
     webTestClient.get().uri("/health").header("X-Forwarded-Proto", "https").exchange().expectStatus().isOk
+  }
+
+  @Test
+  fun `a request that does not say how it arrived is answered, so a load balancer can check the health`() {
+    webTestClient.get().uri("/health").exchange().expectStatus().isOk
   }
 }

@@ -97,7 +97,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
 | `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
-| `HTTPS_REDIRECT` | `true` sends plain HTTP requests to HTTPS. Set it on Heroku |
+| `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it on Heroku |
 | `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
 | `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the API was built from, shown at `/info`. The container image sets them |
 
@@ -214,7 +214,7 @@ The API writes to standard output: a few lines when it starts, and the details o
 Deployment is not set up yet. It needs a second Heroku app, with its own Postgres database, which the team has still to create. What it will need:
 
 - the `web` and `release` images pushed to Heroku's container registry, which only takes images built for `x86_64`. GitHub's runners build those
-- `TOKEN_PUBLIC_KEY` and `HTTPS_REDIRECT=true` under **Settings > Config Vars**. Heroku Postgres sets `DATABASE_URL`
+- `TOKEN_PUBLIC_KEY` and `HTTPS_ONLY=true` under **Settings > Config Vars**. Heroku Postgres sets `DATABASE_URL`
 - `JAVA_TOOL_OPTIONS` set to `-Xmx300m -Xss512k -XX:CICompilerCount=2` on a 512 MB dyno. These are the limits Heroku's own Java support uses for that size. Java cannot see a dyno's memory limit for itself
 - the API to start listening within Heroku's 60 second limit. Migrations are in the release step so they do not count towards it
 
@@ -227,13 +227,14 @@ The scheme JSON, the filters and the error format are the same. These are differ
 - `/info`, `/health/liveness` and `/health/readiness` are new
 - a request that is not a `GET` gets status 405, not 404
 - a path that does not exist gets status 401 without a token, and 404 with one
+- a plain HTTP request is refused with status 403, not sent on to HTTPS. A client that sends its token over plain HTTP has already exposed it, and a redirect would hide that mistake
 - Swagger UI is served by the API itself, not loaded from a CDN, and `/docs` redirects to `/swagger-ui/index.html`
 - the specification is produced from the code. It describes the same API, but is not the same file
 - the specification is checked by our own test, not with the `swagger-parser` library the HMPPS services use, because that library cannot yet be loaded alongside the version of springdoc used here
 
 ## Repository settings
 
-To be set up to match the TypeScript API's repository: a protected `main`, required checks, code owners, Dependabot, secret scanning and CodeQL. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
+The settings match the TypeScript API's repository: a protected `main` that needs a pull request, a code owner's review and the `test` check, with Dependabot, secret scanning and CodeQL turned on. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
 
 ## Acknowledgements
 

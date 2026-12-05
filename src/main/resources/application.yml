@@ -8,8 +8,8 @@ info.app:
   git-branch: ${GIT_BRANCH:local}
 
 funding-data:
-  # Sends plain HTTP requests to HTTPS. Set to true on Heroku.
-  https-redirect: ${HTTPS_REDIRECT:false}
+  # Refuses plain HTTP requests. Set to true on Heroku.
+  https-only: ${HTTPS_ONLY:false}
   token:
     # The API does not start without the public key, so it is never left open by mistake.
     public-key: ${TOKEN_PUBLIC_KEY}
