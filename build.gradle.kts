@@ -1,14 +1,9 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
   java
   id("org.springframework.boot") version "4.2.0"
   id("com.diffplug.spotless") version "8.12.0"
-
-  // The tests are still in Kotlin. These two go when the tests are converted to Java.
-  kotlin("jvm") version "2.4.21"
-  id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
 }
 
 group = "uk.gov.business"
@@ -41,11 +36,6 @@ dependencies {
   testImplementation("org.springframework.security:spring-security-test")
   testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-
-  // For the Kotlin tests only. The API itself has no Kotlin in it.
-  testImplementation(kotlin("stdlib"))
-  testImplementation(kotlin("reflect"))
-  testImplementation(kotlin("test-junit5"))
 }
 
 java {
@@ -59,13 +49,6 @@ tasks.withType<JavaCompile> {
   // about annotations no tool here reads, and the other asks every exception for a version number that is
   // only used when objects are saved to a file, which this API never does.
   options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror"))
-}
-
-kotlin {
-  jvmToolchain(25)
-  compilerOptions {
-    jvmTarget = JvmTarget.JVM_25
-  }
 }
 
 // The Java code style. "./gradlew spotlessApply" formats the code, and the build fails if it is not formatted.

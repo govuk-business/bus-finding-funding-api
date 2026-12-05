@@ -1,9 +1,8 @@
 # http://editorconfig.org
 root = true
 
-# The code style of the Ministry of Justice's HMPPS Kotlin services, taken from
-# https://github.com/ministryofjustice/hmpps-incident-reporting-api (MIT licence,
-# Crown Copyright Ministry of Justice), so their conventions carry over.
+# For editors. Java is formatted by Spotless ("./gradlew spotlessApply"), which
+# has the last word. These settings keep an editor in step with it.
 
 [*]
 indent_style = space
@@ -12,14 +11,6 @@ charset = utf-8
 max_line_length = 120
 trim_trailing_whitespace = true
 insert_final_newline = true
-
-[*.{kt,kts}]
-ij_kotlin_allow_trailing_comma_on_call_site = true
-ij_kotlin_allow_trailing_comma = true
-ktlint_code_style = intellij_idea
-ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 1
-ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than = 3
-ktlint_standard_function-expression-body = disabled
 
 [*.java]
 indent_size = 4
