@@ -24,6 +24,29 @@ class DatabaseUrlTest {
   }
 
   @Test
+  fun `a plus sign in a password is kept, not read as a space`() {
+    val settings = databaseSettings("postgres://a+user:pa+ss%2Bw%20rd@db.example.com/funding")
+
+    assertThat(settings["DATABASE_USERNAME"]).isEqualTo("a+user")
+    assertThat(settings["DATABASE_PASSWORD"]).isEqualTo("pa+ss+w rd")
+  }
+
+  @Test
+  fun `an address that cannot be read is refused, without repeating the password`() {
+    for (address in listOf(
+      "postgres://user:s3cret pass@db.example.com/funding",
+      "postgres://user:s3cret%zz@db.example.com/funding",
+      "postgres://user:s3cret%@db.example.com/funding",
+      "postgres://user:s3cret[@db.example.com/funding",
+    )) {
+      assertThatThrownBy { databaseSettings(address) }
+        .isInstanceOf(IllegalArgumentException::class.java)
+        .hasMessage("DATABASE_URL is not a valid address")
+        .hasNoCause()
+    }
+  }
+
+  @Test
   fun `an address that is not a Postgres database is refused, without repeating the password`() {
     assertThatThrownBy { databaseSettings("mysql://user:s3cret@db.example.com/funding") }
       .hasMessage("DATABASE_URL must start with postgres://")

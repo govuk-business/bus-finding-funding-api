@@ -25,20 +25,24 @@ days=90
 issuer="${TOKEN_ISSUER:-govuk-business}"
 audience="${TOKEN_AUDIENCE:-funding-data-api}"
 
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --key) key="$2"; shift 2 ;;
-    --client) client="$2"; shift 2 ;;
-    --role) role="$2"; shift 2 ;;
-    --days) days="$2"; shift 2 ;;
-    *) echo "Unknown option: $1" >&2; exit 1 ;;
-  esac
-done
-
 fail() {
   echo "$1" >&2
   exit 1
 }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --key | --client | --role | --days) [ $# -ge 2 ] || fail "$1 needs a value" ;;
+    *) fail "Unknown option: $1" ;;
+  esac
+  case "$1" in
+    --key) key="$2" ;;
+    --client) client="$2" ;;
+    --role) role="$2" ;;
+    --days) days="$2" ;;
+  esac
+  shift 2
+done
 
 [ -n "$client" ] || fail "Say which client the token is for, for example --client find-funding"
 [ -r "$key" ] || fail "Cannot read the private key $key. Make one with scripts/create-key.sh"
@@ -47,7 +51,8 @@ fail() {
 for value in "$client" "$role" "$issuer" "$audience"; do
   [[ "$value" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "\"$value\" can only have letters, numbers, dots, hyphens and underscores"
 done
-[[ "$days" =~ ^[0-9]+$ ]] && [ "$days" -ge 1 ] && [ "$days" -le 366 ] || fail "--days must be a number from 1 to 366"
+# No leading zero: the shell would read "010" as 8, and the token would not last as long as it says.
+[[ "$days" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$days" -le 366 ] || fail "--days must be a whole number from 1 to 366"
 
 base64url() {
   openssl base64 -A | tr '+/' '-_' | tr -d '='

@@ -53,7 +53,7 @@ A client sends a token with every request for schemes:
 curl -H "Authorization: Bearer $FUNDING_API_TOKEN" http://localhost:8080/v1/schemes
 ```
 
-A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead, and only `TokenRolesConverter` and the settings should need to change.
+A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead. Two things will change then: how a token is checked (`jwtDecoder` in `ResourceServerConfiguration`), because such a service publishes its keys at an address and replaces them from time to time, and how a token's contents become roles (`TokenRolesConverter`). The endpoints and their roles should not need to change.
 
 The API refuses a token, with status 401, unless it:
 
@@ -226,6 +226,7 @@ The scheme JSON, the filters and the error format are the same. These are differ
 - `/health` returns `"status":"UP"`, Spring Boot's format, not `{"status":"ok"}`
 - `/info`, `/health/liveness` and `/health/readiness` are new
 - a request that is not a `GET` gets status 405, not 404
+- a request that asks for a format other than JSON, for example `Accept: text/html`, gets status 406. The TypeScript API sends JSON whatever is asked for
 - a path that does not exist gets status 401 without a token, and 404 with one
 - a plain HTTP request is refused with status 403, not sent on to HTTPS. A client that sends its token over plain HTTP has already exposed it, and a redirect would hide that mistake
 - Swagger UI is served by the API itself, not loaded from a CDN, and `/docs` redirects to `/swagger-ui/index.html`

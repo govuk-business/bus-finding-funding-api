@@ -12,7 +12,7 @@ funding-data:
   https-only: ${HTTPS_ONLY:false}
   token:
     # The API does not start without the public key, so it is never left open by mistake.
-    public-key: ${TOKEN_PUBLIC_KEY}
+    public-key: ${TOKEN_PUBLIC_KEY:}
     issuer: ${TOKEN_ISSUER:govuk-business}
     audience: ${TOKEN_AUDIENCE:funding-data-api}
 
