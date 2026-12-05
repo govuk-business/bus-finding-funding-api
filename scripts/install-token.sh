@@ -40,6 +40,7 @@ esac
 # address is allowed as well, for testing this script.
 api="${FUNDING_API_URL%/}"
 heroku_api="${HEROKU_API_URL:-https://api.heroku.com}"
+heroku_api="${heroku_api%/}"
 secure='^(https://|http://(localhost|127\.0\.0\.1)(:|/|$))'
 [[ "$api" =~ $secure ]] || fail "FUNDING_API_URL must start with https://"
 [[ "$heroku_api" =~ $secure ]] || fail "HEROKU_API_URL must start with https://"
@@ -67,7 +68,7 @@ status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time
   fail "The API at $api answered the new token with status $status, so the client has not been given it. Check that TOKEN_PRIVATE_KEY matches the API's TOKEN_PUBLIC_KEY"
 
 # Heroku's answer lists every setting of the app, so it is thrown away.
-jq --null-input --arg name "$setting" --arg value "$token" '{($name): $value}' > "$work/settings.json"
+printf '%s' "$token" | jq --raw-input --slurp --arg name "$setting" '{($name): .}' > "$work/settings.json"
 status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 --request PATCH \
   --header 'Accept: application/vnd.heroku+json; version=3' \
   --header 'Content-Type: application/json' \

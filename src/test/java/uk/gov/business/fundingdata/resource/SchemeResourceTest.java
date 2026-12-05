@@ -198,9 +198,9 @@ class SchemeResourceTest extends IntegrationTestBase {
 
             @Test
             void repeatedPurposeFilterMatchesSchemesForAnyOfThePurposes() {
-                var premises = ids("purpose=premises");
-                var equipment = ids("purpose=equipment");
-                var either = Stream.concat(premises.stream(), equipment.stream())
+                List<String> premises = ids("purpose=premises");
+                List<String> equipment = ids("purpose=equipment");
+                List<String> either = Stream.concat(premises.stream(), equipment.stream())
                         .distinct()
                         .toList();
 
@@ -463,9 +463,17 @@ class SchemeResourceTest extends IntegrationTestBase {
                 .jsonPath("detail")
                 .isEqualTo("Send your token in the Authorization header, as the word Bearer followed by the token");
 
-        // A valid token without the role
-        expectProblem(getWithToken(uri, token().roles().sign()), 403, "Not allowed");
-        expectProblem(getWithToken(uri, token().roles("BANANAS").sign()), 403, "Not allowed");
+        // A valid token without the role: one with other roles, with an empty list, or with no list at all
+        var withoutTheRole = List.of(
+                token().roles("BANANAS").sign(),
+                token().roles().sign(),
+                token().withoutRolesClaim().sign());
+        for (var token : withoutTheRole) {
+            var response = getWithToken(uri, token).expectHeader().valueEquals("Cache-Control", "no-store");
+            expectProblem(response, 403, "Not allowed")
+                    .jsonPath("detail")
+                    .isEqualTo("The token does not have the role this needs");
+        }
 
         // Tokens that are not valid
         var notValid = List.of(

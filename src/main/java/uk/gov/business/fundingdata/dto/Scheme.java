@@ -78,9 +78,7 @@ public record Scheme(
                         + "A business is covered if its area matches any of these.")
         @Nullable Areas areas,
 
-        @Schema(
-                description =
-                        "How much a business can get, in pounds. Either end is left out if there is no " + "limit.")
+        @Schema(description = "How much a business can get, in pounds. Either end is left out if there is no limit.")
         @Nullable Amount amount,
 
         @Schema(description = "The sectors the scheme is for. Left out if it is open to every sector.") @Nullable List<String> sectors,
@@ -131,7 +129,7 @@ public record Scheme(
 
         @Schema(
                 description =
-                        "For equity investment: whether the business must give investors a share of the " + "business.")
+                        "For equity investment: whether the business must give investors a share of the business.")
         @Nullable Boolean ownershipExchangeRequired,
 
         @Schema(description = "For equity investment: whether more investment may follow.") @Nullable Boolean followOnInvestmentAvailable,

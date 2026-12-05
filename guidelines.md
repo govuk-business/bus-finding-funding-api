@@ -63,7 +63,7 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 - Run `./gradlew spotlessApply` before you commit. It formats the code, so there is nothing to argue about. `./gradlew spotlessCheck` runs in GitHub Actions and with every build.
 - Four-space indents and a 120 character line.
 - The compiler's warnings fail the build. Fix the cause, and do not switch a warning off without a comment saying why.
-- A value is never null unless it is marked `@Nullable`. Every package says so in its `package-info.java`. A property that can be missing is marked `@Nullable`, is left out of the JSON, and is described that way in the specification.
+- A value is never null unless it is marked `@Nullable`. Every package says so in its `package-info.java`. A property that can be missing is marked `@Nullable`, is left out of the JSON, and is described that way in the specification, which a test checks. Elsewhere the marks are checked by your editor, not by the build, so take its warnings about null seriously.
 - Use what Java 25 offers where it makes the code clearer: records for values, text blocks for SQL and JSON, sealed classes for a closed list, and `var` where the type is plain from the line.
 - Comments say why, in plain English, for the next developer.
 

@@ -31,9 +31,6 @@ import uk.gov.business.fundingdata.service.UnknownFilterException;
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
-    public static final String FORBIDDEN_TITLE = "Not allowed";
-    public static final String FORBIDDEN_DETAIL = "The token does not have the role this needs";
-
     private static final String UNEXPECTED_TITLE = "Sorry, there is a problem with the API";
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
@@ -50,10 +47,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         };
     }
 
-    // The token is valid, but does not have the role the endpoint needs.
+    /**
+     * A caller who is not allowed is not answered here. The exception is passed on to Spring Security, which
+     * answers in {@code ResourceServerConfiguration}: status 403 for a token without the role, and 401 for no
+     * token. So every refusal is written in one place. Without this method, the catch-all below would report
+     * it as a failure of the API.
+     */
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<Problem> handleAccessDenied(AccessDeniedException e) {
-        return problem(HttpStatus.FORBIDDEN, FORBIDDEN_TITLE, FORBIDDEN_DETAIL);
+    public void leaveToSpringSecurity(AccessDeniedException e) {
+        throw e;
     }
 
     @ExceptionHandler(Exception.class)
@@ -89,7 +91,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) {
             return UNEXPECTED_TITLE;
         }
-        var name = status.getReasonPhrase().toLowerCase(Locale.ROOT);
+        String name = status.getReasonPhrase().toLowerCase(Locale.ROOT);
         return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
     }
 

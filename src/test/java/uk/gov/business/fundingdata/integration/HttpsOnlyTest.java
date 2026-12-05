@@ -25,6 +25,8 @@ class HttpsOnlyTest extends IntegrationTestBase {
                 .expectHeader()
                 .valueEquals("X-Robots-Tag", "noindex, nofollow")
                 .expectHeader()
+                .valueEquals("X-Content-Type-Options", "nosniff")
+                .expectHeader()
                 .valueEquals("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
                 .expectHeader()
                 .doesNotExist("Location")

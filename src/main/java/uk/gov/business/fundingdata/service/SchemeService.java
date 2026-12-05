@@ -21,14 +21,14 @@ public class SchemeService {
 
     /** Lists the schemes that match the filters. A filter with no values matches every scheme. */
     public SchemeList getSchemes(List<String> types, List<String> sectors, List<String> purposes) {
-        var unknownTypes = types.stream()
+        List<String> unknownTypes = types.stream()
                 .filter(type -> !FundingType.codes().contains(type))
                 .toList();
         if (!unknownTypes.isEmpty()) {
             throw new InvalidTypeException(unknownTypes);
         }
 
-        var rows = schemeRepository.findAll(types, sectors, purposes);
+        List<SchemeRow> rows = schemeRepository.findAll(types, sectors, purposes);
         return new SchemeList(
                 rows.stream().anyMatch(SchemeRow::example),
                 rows.size(),

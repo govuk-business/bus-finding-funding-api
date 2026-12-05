@@ -30,7 +30,7 @@ public class TokenRolesConverter implements Converter<Jwt, AbstractAuthenticatio
         }
 
         // A role can be given with or without the prefix that Spring Security expects.
-        var authorities = roles.stream()
+        List<SimpleGrantedAuthority> authorities = roles.stream()
                 .map(role -> role.startsWith(ROLE_PREFIX) ? role : ROLE_PREFIX + role)
                 .map(SimpleGrantedAuthority::new)
                 .toList();

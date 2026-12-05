@@ -90,7 +90,7 @@ public class SchemeResource {
             })
     public ResponseEntity<SchemeList> listSchemes(HttpServletRequest request) {
         // Filters that are not recognised are errors, not ignored.
-        var unknown = request.getParameterMap().keySet().stream()
+        List<String> unknown = request.getParameterMap().keySet().stream()
                 .filter(name -> !FILTERS.contains(name))
                 .toList();
         if (!unknown.isEmpty()) {
@@ -137,7 +137,7 @@ public class SchemeResource {
 
     // A filter's values, whether it was given once or repeated. A value is not split at commas.
     private static List<String> values(HttpServletRequest request, String filter) {
-        var values = request.getParameterValues(filter);
+        String[] values = request.getParameterValues(filter);
         return values == null
                 ? List.of()
                 : Stream.of(values).filter(value -> !value.isEmpty()).toList();

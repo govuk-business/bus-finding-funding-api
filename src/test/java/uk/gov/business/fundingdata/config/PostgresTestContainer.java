@@ -1,7 +1,6 @@
 package uk.gov.business.fundingdata.config;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -28,7 +27,6 @@ public final class PostgresTestContainer {
                 .withDatabaseName("funding_test")
                 .withUsername("funding")
                 .withPassword("funding");
-        database.setWaitStrategy(Wait.forListeningPort());
         database.start();
         return database;
     }

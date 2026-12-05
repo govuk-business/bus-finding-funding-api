@@ -76,7 +76,7 @@ public final class JwtAuthorisationHelper {
 
     public static final class TokenBuilder {
 
-        private List<String> roles = List.of(Roles.READ);
+        private @Nullable List<String> roles = List.of(Roles.READ);
         private @Nullable Duration expiresIn = Duration.ofHours(1);
         private String issuer = ISSUER;
         private String audience = AUDIENCE;
@@ -86,6 +86,12 @@ public final class JwtAuthorisationHelper {
 
         public TokenBuilder roles(String... roles) {
             this.roles = List.of(roles);
+            return this;
+        }
+
+        /** A token that says nothing about roles, which is not the same as one with an empty list of them. */
+        public TokenBuilder withoutRolesClaim() {
+            this.roles = null;
             return this;
         }
 
@@ -122,8 +128,10 @@ public final class JwtAuthorisationHelper {
                     .subject("find-funding")
                     .issuer(issuer)
                     .audience(audience)
-                    .issueTime(Date.from(now))
-                    .claim("roles", roles);
+                    .issueTime(Date.from(now));
+            if (roles != null) {
+                claims.claim("roles", roles);
+            }
             if (expiresIn != null) {
                 claims.expirationTime(Date.from(now.plus(expiresIn)));
             }

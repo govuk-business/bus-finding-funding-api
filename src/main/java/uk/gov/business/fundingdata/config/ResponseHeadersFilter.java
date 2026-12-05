@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Adds the headers every response has: the API is not listed in search results, and nothing can be loaded by
- * a page except on the documentation page.
+ * Adds the headers every response has: the API is not listed in search results, a browser must not guess at
+ * what a response is, and nothing can be loaded by a page except on the documentation page.
  *
  * <p>It runs first, so that a request refused by a later filter gets the headers too.
  */
@@ -39,9 +39,10 @@ public class ResponseHeadersFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        var isDocumentation = request.getRequestURI().startsWith("/swagger-ui/");
+        boolean isDocumentation = request.getRequestURI().startsWith("/swagger-ui/");
 
         response.setHeader("X-Robots-Tag", "noindex, nofollow");
+        response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Content-Security-Policy", isDocumentation ? DOCS_POLICY : JSON_POLICY);
         filterChain.doFilter(request, response);
     }

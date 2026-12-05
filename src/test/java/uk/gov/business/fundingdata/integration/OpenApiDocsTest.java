@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -46,8 +47,8 @@ class OpenApiDocsTest extends IntegrationTestBase {
         });
 
         var operationIds = new ArrayList<String>();
-        for (var path : spec.get("paths").properties()) {
-            for (var method : path.getValue().properties()) {
+        for (Map.Entry<String, JsonNode> path : spec.get("paths").properties()) {
+            for (Map.Entry<String, JsonNode> method : path.getValue().properties()) {
                 var operation = method.getValue();
                 var name = method.getKey() + " " + path.getKey();
 
@@ -149,9 +150,51 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .containsExactlyInAnyOrderElementsOf(strings(typeScriptSchema.get("required")));
         }
 
-        assertThat(schemas.at("/Scheme/properties/areas").toString() + schemas.get("Areas"))
-                .contains("countries", "regions", "localAuthorities");
+        assertThat(schemas.get("Areas").get("properties").propertyNames())
+                .containsExactlyInAnyOrder("countries", "regions", "localAuthorities");
         assertThat(schemas.get("Amount").get("properties").propertyNames()).containsExactlyInAnyOrder("min", "max");
+    }
+
+    // A value marked @Nullable in the code is described as one that may be missing. This relies on a setting
+    // in application.yml, springdoc's java-nullable-property-customizer, which is off unless switched on.
+    @Test
+    void specificationSaysWhichPropertiesCanHaveNoValue() {
+        var schemas = specification().at("/components/schemas");
+        var scheme = schemas.at("/Scheme/properties");
+
+        // Always there
+        assertThat(scheme.at("/id/type").asString()).isEqualTo("string");
+        assertThat(scheme.at("/eligibility/type").asString()).isEqualTo("array");
+        assertThat(schemas.at("/Problem/properties/title/type").asString()).isEqualTo("string");
+
+        // May be missing: a text, a date, a number, a yes or no, and a list
+        for (var property :
+                List.of("whoCanApply", "statusCheckedOn", "matchFundingPercent", "paidInArrears", "sectors")) {
+            assertThat(strings(scheme.at("/" + property + "/type")))
+                    .describedAs(property)
+                    .hasSize(2)
+                    .contains("null");
+        }
+        assertThat(strings(schemas.at("/Problem/properties/detail/type"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(strings(schemas.at("/Amount/properties/min/type"))).containsExactlyInAnyOrder("integer", "null");
+        assertThat(strings(schemas.at("/Areas/properties/regions/type"))).containsExactlyInAnyOrder("array", "null");
+
+        // May be missing, and has a format of its own: that format, or nothing
+        for (var property : Map.of("areas", "Areas", "amount", "Amount").entrySet()) {
+            assertThat(scheme.at("/" + property.getKey() + "/oneOf").toString())
+                    .isEqualTo("""
+                            [{"$ref":"#/components/schemas/%s"},{"type":"null"}]""".formatted(property.getValue()));
+        }
+
+        // Every property is one or the other, so a new one cannot be added without saying which.
+        var required = strings(schemas.at("/Scheme/required"));
+        for (Map.Entry<String, JsonNode> property : scheme.properties()) {
+            boolean canBeMissing = property.getValue().has("oneOf")
+                    || strings(property.getValue().path("type")).contains("null");
+            assertThat(canBeMissing)
+                    .describedAs(property.getKey() + " is required, or may be missing, but not both or neither")
+                    .isNotEqualTo(required.contains(property.getKey()));
+        }
     }
 
     private JsonNode specification() {

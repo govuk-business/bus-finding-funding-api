@@ -28,7 +28,6 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import uk.gov.business.fundingdata.dto.Problem;
-import uk.gov.business.fundingdata.resource.ApiExceptionHandler;
 
 /**
  * Every request needs a valid token, apart from the open paths listed here. Each endpoint then states the
@@ -42,6 +41,9 @@ public class ResourceServerConfiguration {
     /** The paths that need no token: the health check, build details, the specification and its documentation. */
     public static final List<String> OPEN_PATHS = List.of(
             "/", "/robots.txt", "/health/**", "/info", "/openapi.json", "/openapi.json/**", "/docs", "/swagger-ui/**");
+
+    private static final String FORBIDDEN_TITLE = "Not allowed";
+    private static final String FORBIDDEN_DETAIL = "The token does not have the role this needs";
 
     private final ProblemWriter problemWriter;
 
@@ -110,8 +112,8 @@ public class ResourceServerConfiguration {
     // to a page of details about this API's token issuer, which there is not one of yet.
     private void unauthorised(HttpServletRequest request, HttpServletResponse response, AuthenticationException e)
             throws IOException {
-        var authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        var missing = authorization == null || authorization.isBlank();
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        boolean missing = authorization == null || authorization.isBlank();
 
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, missing ? "Bearer" : "Bearer error=\"invalid_token\"");
         problemWriter.write(
@@ -127,11 +129,6 @@ public class ResourceServerConfiguration {
     // The token is valid, but does not have the role the endpoint needs.
     private void forbidden(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
             throws IOException {
-        problemWriter.write(
-                response,
-                new Problem(
-                        HttpStatus.FORBIDDEN,
-                        ApiExceptionHandler.FORBIDDEN_TITLE,
-                        ApiExceptionHandler.FORBIDDEN_DETAIL));
+        problemWriter.write(response, new Problem(HttpStatus.FORBIDDEN, FORBIDDEN_TITLE, FORBIDDEN_DETAIL));
     }
 }

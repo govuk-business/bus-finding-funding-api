@@ -103,7 +103,7 @@ This only needs doing once, by someone with admin access to this repository and 
 
 1. In this repository, go to **Settings > Environments** and create an environment called `tokens`. Limit it to the `main` branch, and add the team as required reviewers so that each token needs a second person.
 2. Add an environment variable called `FUNDING_API_URL`: where the API runs, for example `https://example.herokuapp.com`.
-3. Create a Heroku API key for this workflow only. In Heroku, go to **Account settings > Applications > Authorizations > Create authorization**. Add it to the environment as a secret called `HEROKU_API_KEY`. It must be able to change the settings of each client's app.
+3. Create a Heroku API key for this workflow only. In Heroku, go to **Account settings > Applications > Authorizations > Create authorization**. Add it to the environment as a secret called `HEROKU_API_KEY`. It must be able to change the settings of each client's app. An authorisation made this way can do whatever your own account can, on every app you can reach, and stops working if your account is closed. If the team is given a Heroku account for automation that can only reach the clients' apps, use that.
 4. Make the key pair, store the private key as a secret, give the API the public key, then delete your copy:
 
    ```sh

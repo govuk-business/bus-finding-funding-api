@@ -21,17 +21,17 @@ public final class DatabaseUrl {
     private DatabaseUrl() {}
 
     public static Map<String, String> settings(String databaseUrl) {
-        var uri = parse(databaseUrl);
+        URI uri = parse(databaseUrl);
         require(uri.getScheme() != null && POSTGRES_SCHEMES.contains(uri.getScheme()), "must start with postgres://");
         require(uri.getHost() != null, "has no host");
 
-        var path = uri.getPath() == null ? "" : uri.getPath();
-        var name = path.startsWith("/") ? path.substring(1) : path;
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        String name = path.startsWith("/") ? path.substring(1) : path;
         require(!name.isEmpty(), "has no database name");
 
         // The user name and the password are either side of the first colon.
-        var userInfo = uri.getRawUserInfo() == null ? "" : uri.getRawUserInfo();
-        var parts = userInfo.split(":", 2);
+        String userInfo = uri.getRawUserInfo() == null ? "" : uri.getRawUserInfo();
+        String[] parts = userInfo.split(":", 2);
 
         return Map.of(
                 "DATABASE_HOST", uri.getHost(),

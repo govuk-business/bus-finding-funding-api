@@ -23,7 +23,7 @@ public record TokenProperties(@Nullable String publicKey, String issuer, String 
     private static final String NOT_A_KEY = "TOKEN_PUBLIC_KEY is not an RSA public key in PEM format";
 
     public RSAPublicKey rsaPublicKey() {
-        var encoded = (publicKey == null ? "" : publicKey)
+        String encoded = (publicKey == null ? "" : publicKey)
                 .replace("-----BEGIN PUBLIC KEY-----", "")
                 .replace("-----END PUBLIC KEY-----", "")
                 .replace("\\n", "")

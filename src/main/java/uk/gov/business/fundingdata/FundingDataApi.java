@@ -12,7 +12,7 @@ public class FundingDataApi {
     public static void main(String[] args) {
         // Heroku gives the database as one address, DATABASE_URL. Spring needs its parts. An empty
         // DATABASE_URL is treated as not set, so the separate settings are used.
-        var databaseUrl = System.getenv("DATABASE_URL");
+        String databaseUrl = System.getenv("DATABASE_URL");
         if (databaseUrl != null && !databaseUrl.isBlank()) {
             DatabaseUrl.settings(databaseUrl).forEach(System::setProperty);
         }
