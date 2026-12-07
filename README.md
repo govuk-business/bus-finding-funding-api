@@ -8,6 +8,12 @@ It reads the schemes from a [Postgres](https://www.postgresql.org/) database, wi
 
 New to the code? Read [guidelines.md](guidelines.md) first.
 
+## Documentation
+
+New to this repository? Start with [Getting started](docs/getting-started.md), then read the [Architecture](docs/architecture.md). The [docs folder](docs/README.md) lists everything, including the [guidelines](guidelines.md) to follow when changing the code.
+
+This README is the reference for settings, commands and tokens.
+
 ## What it includes
 
 | Path | Purpose |
