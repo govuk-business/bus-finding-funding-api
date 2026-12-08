@@ -69,7 +69,7 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 ## Tokens and secrets
 
-- The API holds only the public key. The private key that signs tokens is never in the repository.
+- The API holds only public keys. A private key that signs tokens is never in the repository.
 - Never log a token, and never put one in a test name, an error message or a pull request.
 - Settings come from environment variables, listed in `application.yml`. Do not add a setting anywhere else.
 

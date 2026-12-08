@@ -48,7 +48,7 @@ The layout follows the Ministry of Justice's HMPPS services, which are written i
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
 | `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
-| `scripts/` | Make a key pair, issue a token, compare this API with the TypeScript one, copy schemes between databases |
+| `scripts/` | Make a key pair, issue a token, change the keys the API on Heroku accepts, deploy to Heroku, compare this API with the TypeScript one, copy schemes between databases |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
 
 ## Tokens
@@ -59,11 +59,11 @@ A client sends a token with every request for schemes:
 curl -H "Authorization: Bearer $FUNDING_API_TOKEN" http://localhost:8080/v1/schemes
 ```
 
-A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with a private key the team holds. The API holds only the matching public key, so it can check a token but cannot issue one. When the API moves to AWS, tokens will come from an AWS managed service instead. Two things will change then: how a token is checked (`jwtDecoder` in `ResourceServerConfiguration`), because such a service publishes its keys at an address and replaces them from time to time, and how a token's contents become roles (`TokenRolesConverter`). The endpoints and their roles should not need to change.
+A token is a signed statement of who the client is, what it may do and when the token expires (a JSON Web Token). We issue tokens ourselves for now, signed with private keys the team holds. The API holds only the matching public keys, so it can check a token but cannot issue one. It has one public key for each holder of a private key: the **Issue a token** workflow, and each developer who calls it from the command line. Taking a public key away stops every token signed with its private key, and no others. When the API moves to AWS, tokens will come from an AWS managed service instead. Two things will change then: how a token is checked (`jwtDecoder` in `ResourceServerConfiguration`), because such a service publishes its keys at an address and replaces them from time to time, and how a token's contents become roles (`TokenRolesConverter`). The endpoints and their roles should not need to change.
 
 The API refuses a token, with status 401, unless it:
 
-- is signed with our private key
+- is signed with one of our private keys
 - has not expired, and has an expiry time
 - was issued by us, for this API
 
@@ -87,7 +87,7 @@ scripts/issue-token.sh --client find-funding
 
 This prints a token for that client, with the role `FUNDING_DATA__RO`, valid for 90 days. Use `--days` for a different life and `--key` for a private key somewhere else.
 
-A token cannot be withdrawn before it expires, other than by changing the key pair, which stops every token. So treat a token as a password: hold it only in the client's settings, and keep its life short.
+A token cannot be withdrawn before it expires, other than by removing the public key that checks it, which stops every token signed with that key. So treat a token as a password: hold it only in the client's settings, and keep its life short.
 
 To replace a token before it expires, issue a new one and change the client's setting. Both work until the old one expires, so there is no break in service.
 
@@ -121,7 +121,48 @@ This only needs doing once, by someone with admin access to this repository and 
    rm -r ~/funding-api-key
    ```
 
-GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there. To change the key pair, repeat step 4 and then issue each client a new token. Every token signed with the old key stops working as soon as the API has the new public key, so do it at a quiet time.
+   This replaces every key the API has, which is right only the first time. After that, use `scripts/public-keys.sh` (see [Call the API on Heroku from the command line](#call-the-api-on-heroku-from-the-command-line)).
+
+GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there.
+
+To change the workflow's key pair, make a new pair and store its private key as in step 4, but add the public key with `scripts/public-keys.sh add`, not `heroku config:set`. Then issue each client a new token, and remove the old public key with `scripts/public-keys.sh remove`. Clients keep working throughout, because the API accepts both keys until the old one is removed. The fingerprint of each key is in the [runbook](docs/runbook.md#the-keys-the-api-accepts).
+
+### Call the API on Heroku from the command line
+
+A developer who wants to call the API on Heroku has their own key pair. The private key stays on their laptop, and the API is given the public key.
+
+1. Make your key pair, outside the repository:
+
+   ```sh
+   scripts/create-key.sh ~/.funding-api-key
+   ```
+
+   It prints the key's fingerprint. Keep the private key, `~/.funding-api-key/token-private.pem`, on your laptop only: not in a repository, a shared drive, a backup or a message.
+2. Add your public key to the API. Anyone who can change the Heroku app's settings can do this, with the public key file, which is safe to send:
+
+   ```sh
+   scripts/public-keys.sh add ~/.funding-api-key/token-public.pem
+   ```
+
+   It checks every key before changing the setting, so a mistake cannot stop the API starting. Heroku restarts the API, which takes a few seconds.
+3. Add your name and fingerprint to the [list in the runbook](docs/runbook.md#the-keys-the-api-accepts), by pull request.
+4. Issue yourself a short token and call the API:
+
+   ```sh
+   token="$(scripts/issue-token.sh --client <your name> --days 1 --key ~/.funding-api-key/token-private.pem)"
+   curl -H "Authorization: Bearer $token" https://govuk-business-funding-data-7afd870ca62a.herokuapp.com/v1/schemes
+   ```
+
+Keep your tokens to a day. A token cannot be withdrawn, other than by removing the public key that checks it.
+
+When you leave the team, or if your laptop or private key may have been seen by someone else, remove your key at once, and take it off the list in the runbook:
+
+```sh
+scripts/public-keys.sh list
+scripts/public-keys.sh remove <your fingerprint>
+```
+
+The script never removes the last key.
 
 ## Settings
 
@@ -129,7 +170,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 
 | Environment variable | Purpose |
 | -------------------- | ------- |
-| `TOKEN_PUBLIC_KEY` | The public key tokens are checked with: the contents of `token-public.pem`. The API does not start without it, so it is never left open by mistake |
+| `TOKEN_PUBLIC_KEY` | The public keys tokens are checked with: the contents of one or more `token-public.pem` files, one after another. A token signed with any of them is accepted. The API does not start without one, or if anything in the setting is not a public key, so it is never left open or short of a key by mistake. On Heroku, change it with `scripts/public-keys.sh` |
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-data-api` unless set, and `scripts/issue-token.sh` uses the same values |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |

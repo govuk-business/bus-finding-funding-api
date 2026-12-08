@@ -1,5 +1,13 @@
 package uk.gov.business.fundingdata.config;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -20,7 +28,6 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
@@ -76,19 +83,27 @@ public class ResourceServerConfiguration {
     }
 
     /**
-     * Checks a token's signature against our public key, then that it has not expired, was issued by us and
-     * is for this API.
+     * Checks a token's signature against our public keys, then that it has not expired, was issued by us and
+     * is for this API. A token is accepted if any one of the keys matches its signature.
      *
      * <p>This will change when tokens come from an AWS managed service. Such a service publishes its keys at
-     * an address and replaces them from time to time, so the key will be fetched, not held in a setting. The
+     * an address and replaces them from time to time, so the keys will be fetched, not held in a setting. The
      * audience check will need looking at again too: not every service puts an audience in its tokens.
      */
     @Bean
     public JwtDecoder jwtDecoder(TokenProperties properties) {
-        var decoder = NimbusJwtDecoder.withPublicKey(properties.rsaPublicKey())
-                .signatureAlgorithm(SignatureAlgorithm.RS256)
-                .build();
+        List<JWK> keys = properties.rsaPublicKeys().stream()
+                .<JWK>map(key -> new RSAKey.Builder(key).build())
+                .toList();
 
+        // Our tokens do not say which key signed them, so each key is tried in turn.
+        var processor = new DefaultJWTProcessor<SecurityContext>();
+        processor.setJWSKeySelector(
+                new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, new ImmutableJWKSet<>(new JWKSet(keys))));
+        // The claims are checked by the validators below, as Spring Security's own builder arranges.
+        processor.setJWTClaimsSetVerifier((claims, context) -> {});
+
+        var decoder = new NimbusJwtDecoder(processor);
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(List.of(
                 new JwtTimestampValidator(),
                 new JwtIssuerValidator(properties.issuer()),

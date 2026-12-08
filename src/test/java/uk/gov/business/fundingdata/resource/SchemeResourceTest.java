@@ -1,6 +1,7 @@
 package uk.gov.business.fundingdata.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.secondKey;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.token;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.unknownKey;
 
@@ -63,6 +64,16 @@ class SchemeResourceTest extends IntegrationTestBase {
                                 .exchange(),
                         401,
                         "Token not recognised");
+            }
+
+            // The API has two public keys in these tests, as it has one for the workflow and one for each
+            // developer. A token signed with either is accepted.
+            @Test
+            void tokenSignedWithAnyOfTheApisKeysIsAccepted() {
+                getWithToken("/v1/schemes", token().sign()).expectStatus().isOk();
+                getWithToken("/v1/schemes", token().signedWith(secondKey()).sign())
+                        .expectStatus()
+                        .isOk();
             }
 
             @Test

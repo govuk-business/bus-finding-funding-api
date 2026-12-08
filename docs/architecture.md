@@ -105,7 +105,7 @@ Database mapping classes will come with the first endpoints that change data, an
 
 Every request needs a token, apart from a short list of open paths: the health checks, `/info`, the specification and its documentation. The list is `OPEN_PATHS` in `config/ResourceServerConfiguration`. Anything not on it needs a token, so a new path is closed unless someone opens it.
 
-A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with a private key. The API holds only the public key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
+A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with private keys. The API holds only the public keys, one for each holder of a private key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
 
 Each endpoint says which role it needs. There is one role, `FUNDING_DATA__RO`, which allows reading. A test fails the build if an endpoint has no role and is not on a short named list.
 

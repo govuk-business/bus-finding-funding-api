@@ -33,3 +33,4 @@ chmod 644 "$public_key"
 
 echo "Private key (keep secret): $private_key"
 echo "Public key (for TOKEN_PUBLIC_KEY): $public_key"
+echo "Fingerprint of the key, as scripts/public-keys.sh shows it: $(openssl pkey -pubin -in "$public_key" -outform DER | openssl dgst -sha256 -r | cut -c1-16)"
