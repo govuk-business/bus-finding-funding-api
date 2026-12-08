@@ -64,11 +64,15 @@ Run that once. To empty the database and start again, run `docker compose down -
 
 ## 4. Call it
 
-Every request for schemes needs a token. This command issues one that lasts a day, signed with your own key, and uses it:
+Every request for schemes needs a token, even on your laptop. `scripts/local-token.sh` gives you one that lasts a day, signed with your own key, and this command uses it:
 
 ```sh
-curl -H "Authorization: Bearer $(scripts/issue-token.sh --client me --days 1)" http://localhost:8080/v1/schemes
+curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8080/v1/schemes
 ```
+
+The script also saves the token for the saved requests in the `http` folder. If you use IntelliJ, open `http/schemes.http`, choose the `local` environment at the top, and run the requests from there. [http/README.md](../http/README.md) explains them.
+
+There is no setting that turns the token check off, on a laptop or anywhere else. A setting like that could be turned on by mistake in a real environment, and the laptop would no longer behave like the real service.
 
 You should see 11 example schemes as JSON. Try these as well:
 
@@ -79,7 +83,7 @@ You should see 11 example schemes as JSON. Try these as well:
 | The first command with `?typ=loan` | Status 400, "Unknown filter" |
 | `curl http://localhost:8080/health` | JSON with `"status":"UP"`, with no token needed |
 
-The documentation page is at http://localhost:8080/docs. To try an endpoint there, choose **Authorize** and paste in a token from `scripts/issue-token.sh --client me --days 1`.
+The documentation page is at http://localhost:8080/docs. To try an endpoint there, choose **Authorize** and paste in a token. `scripts/local-token.sh --copy` puts one on the clipboard.
 
 To look at the database directly:
 

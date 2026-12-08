@@ -19,3 +19,6 @@ local/
 
 # Logs
 *.log
+
+# Tokens saved by scripts/local-token.sh for the requests in http/
+*.private.env.json

@@ -1,0 +1,107 @@
+# Requests for the funding data API, for IntelliJ's HTTP Client.
+#
+# 1. Get a token: scripts/local-token.sh (or --env heroku). It saves the token
+#    in http-client.private.env.json, which git ignores, as the variable "token".
+# 2. Open this file in IntelliJ, choose the environment ("local" or "heroku")
+#    at the top of the editor, and run a request with the arrow beside it.
+#
+# Each request checks its own answer, so "Run all requests in file" is a quick
+# check that the API works. On "local", load the example schemes first (see
+# docs/getting-started.md). See http/README.md.
+
+### Health check. Needs no token
+GET {{baseUrl}}/health
+
+> {%
+    client.test("The API is running and can reach its database", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.status === "UP", "status is " + response.body.status);
+    });
+%}
+
+### Build details: which commit is running. Needs no token
+GET {{baseUrl}}/info
+
+> {%
+    client.test("Build details are given", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.app["git-ref"] !== undefined, "no git-ref");
+    });
+%}
+
+### Every scheme
+GET {{baseUrl}}/v1/schemes
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("Schemes are listed", () => {
+        client.assert(response.status === 200, "status " + response.status + ". Is the token for this environment, and in date?");
+        client.assert(response.body.count === response.body.schemes.length, "count does not match the list");
+    });
+    // Kept for the request for one scheme below.
+    if (response.status === 200 && response.body.schemes.length > 0) {
+        client.global.set("schemeId", response.body.schemes[0].id);
+    }
+%}
+
+### One scheme, the first in the list above. Run that request first
+GET {{baseUrl}}/v1/schemes/{{schemeId}}
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The scheme is found", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.id === client.global.get("schemeId"), "a different scheme came back");
+    });
+%}
+
+### Loans only
+GET {{baseUrl}}/v1/schemes?type=loan
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("Only loans are listed", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.schemes.every(s => s.type === "loan"), "something other than a loan");
+    });
+%}
+
+### Loans and grants: repeat a filter to match any of its values
+GET {{baseUrl}}/v1/schemes?type=loan&type=grant
+Authorization: Bearer {{token}}
+
+### Schemes for a sector, and for a purpose
+GET {{baseUrl}}/v1/schemes?sector=agriculture&purpose=digital-ai
+Authorization: Bearer {{token}}
+
+### A filter the API does not have: status 400
+GET {{baseUrl}}/v1/schemes?typ=loan
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("An unknown filter is refused", () => {
+        client.assert(response.status === 400, "status " + response.status);
+    });
+%}
+
+### A scheme that does not exist: status 404
+GET {{baseUrl}}/v1/schemes/no-such-scheme
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("A missing scheme is not found", () => {
+        client.assert(response.status === 404, "status " + response.status);
+    });
+%}
+
+### No token: status 401
+GET {{baseUrl}}/v1/schemes
+
+> {%
+    client.test("A request without a token is refused", () => {
+        client.assert(response.status === 401, "status " + response.status);
+    });
+%}
+
+### The OpenAPI specification. Needs no token
+GET {{baseUrl}}/openapi.json
