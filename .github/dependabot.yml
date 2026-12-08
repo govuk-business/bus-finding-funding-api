@@ -16,6 +16,6 @@ updates:
       interval: weekly
     ignore:
       # Keep the images on the same major version of Java as .java-version
-      # and the toolchain in build.gradle.kts. Upgrade them together.
+      # and the toolchain in build.gradle. Upgrade them together.
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
