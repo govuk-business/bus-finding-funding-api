@@ -1,4 +1,4 @@
-name: Test
+name: Test and deploy
 
 on:
   pull_request:
@@ -82,3 +82,31 @@ jobs:
       - name: Stop it
         if: always()
         run: docker compose --profile app down --volumes
+
+  # Deploys main to Heroku once the tests and the container check pass. Run
+  # the workflow by hand on main to deploy again without a code change. See
+  # "Deploy to Heroku" in README.md.
+  deploy:
+    needs: [test, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment:
+      name: heroku
+      url: ${{ steps.deploy.outputs.url }}
+    # One at a time, and a deploy that has started is never stopped part way.
+    concurrency:
+      group: deploy-heroku
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: deploy
+        run: scripts/deploy-heroku.sh
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          HEROKU_APP_NAME: govuk-business-funding-data
+          BUILD_NUMBER: ${{ github.run_number }}
+          GIT_BRANCH: ${{ github.ref_name }}

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
 # Issues a token for a client of the API and puts it straight into the
-# client's Heroku setting, so that nobody sees it. It is run by the "Issue a
-# token" workflow (.github/workflows/issue-token.yml), which gives it:
+# client's Heroku settings, so that nobody sees it. The client is given the
+# API's address in the same change, so it never has a token for one API and
+# the address of another. It is run by the "Issue a token" workflow
+# (.github/workflows/issue-token.yml), which gives it:
 #
 #   CLIENT             the client, which must be on the list below
 #   DAYS               how many days the token lasts
@@ -26,12 +28,14 @@ for name in CLIENT DAYS TOKEN_PRIVATE_KEY HEROKU_API_KEY FUNDING_API_URL; do
   [ -n "${!name:-}" ] || fail "$name is not set"
 done
 
-# Where each client keeps its token: its Heroku app, and the name of its
-# setting. Add a client here, by pull request, before it is given a token.
+# Where each client keeps its token: its Heroku app, the name of the setting
+# that holds the token, and the name of the setting that holds the API's
+# address. Add a client here, by pull request, before it is given a token.
 case "$CLIENT" in
   find-funding)
     heroku_app="govuk-business-finding-funding"
-    setting="FUNDING_API_TOKEN"
+    token_setting="FUNDING_API_TOKEN"
+    url_setting="FUNDING_API_URL"
     ;;
   *) fail "There is no client called $CLIENT. The clients are listed in scripts/install-token.sh" ;;
 esac
@@ -67,8 +71,12 @@ status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time
 [ "$status" = 200 ] ||
   fail "The API at $api answered the new token with status $status, so the client has not been given it. Check that TOKEN_PRIVATE_KEY matches the API's TOKEN_PUBLIC_KEY"
 
-# Heroku's answer lists every setting of the app, so it is thrown away.
-printf '%s' "$token" | jq --raw-input --slurp --arg name "$setting" '{($name): .}' > "$work/settings.json"
+# Both settings change in one request, so the client restarts once, with a
+# token and an address that belong together. Heroku's answer lists every
+# setting of the app, so it is thrown away.
+printf '%s' "$token" | jq --raw-input --slurp \
+  --arg token_name "$token_setting" --arg url_name "$url_setting" --arg url "$api" \
+  '{($token_name): ., ($url_name): $url}' > "$work/settings.json"
 status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 --request PATCH \
   --header 'Accept: application/vnd.heroku+json; version=3' \
   --header 'Content-Type: application/json' \
@@ -87,6 +95,6 @@ claims="$(printf '%s' "$claims" | openssl base64 -d -A)"
 expires="$(printf '%s' "$claims" | jq --raw-output '.exp | todate | .[0:10]')"
 token_id="$(printf '%s' "$claims" | jq --raw-output '.jti')"
 
-summary="A token for $CLIENT is now in $setting on $heroku_app, which Heroku restarts to pick it up. The token expires on $expires, so issue the next one before then. The token it replaced still works until its own expiry. Token identifier: $token_id"
+summary="A token for $CLIENT is now in $token_setting on $heroku_app, and $url_setting is $api. Heroku restarts $heroku_app to pick them up. The token expires on $expires, so issue the next one before then. The token it replaced still works until its own expiry. Token identifier: $token_id"
 echo "$summary"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$summary" >> "$GITHUB_STEP_SUMMARY"

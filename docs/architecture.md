@@ -159,7 +159,7 @@ The `Dockerfile` builds two images from the same code:
 
 The API keeps nothing in memory between requests and nothing on disk, so any number of copies can run side by side.
 
-It is not deployed yet. The plan is Heroku for the prototype, beside the TypeScript API, and then the GOV.UK Business platform on AWS. The [README](../README.md#deploy-to-heroku) lists what Heroku needs, and the [runbook](runbook.md) will hold how to look after it.
+For the prototype it runs on Heroku, as the app `govuk-business-funding-data`, beside the TypeScript API and with its own database. Each change merged to `main` is deployed by GitHub Actions, which pushes the two images to Heroku and releases them. The plan is to move to the GOV.UK Business platform on AWS, where the same images can run. The [README](../README.md#deploy-to-heroku) describes the deploy, and the [runbook](runbook.md) how to look after it.
 
 ## How it is tested
 
@@ -185,5 +185,5 @@ Three things are worth knowing:
 
 - Endpoints that change data, and the database mapping classes they need.
 - The import of the One Platform schema workbook.
-- Deployment to Heroku, and then to AWS.
+- Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

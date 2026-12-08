@@ -7,7 +7,7 @@ For developers joining the funding data API. Read in this order.
 | [Getting started](getting-started.md) | From a new laptop to the API running, its tests passing and a first change made |
 | [Architecture](architecture.md) | What the API does, how a request passes through it, and why it is built this way |
 | [Guidelines for developers](../guidelines.md) | The conventions to follow when you change the code |
-| [Runbook](runbook.md) | How to look after the API when it is running. A placeholder until the API is deployed |
+| [Runbook](runbook.md) | How to look after the API when it is running. Parts are still to be written |
 
 The [README](../README.md) is the reference: every setting, every command, and how tokens work.
 

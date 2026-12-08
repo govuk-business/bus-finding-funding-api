@@ -20,6 +20,11 @@ spring:
   application:
     name: bus-finding-funding-api
 
+  # How long requests in progress are given to finish when the API is asked to stop. Heroku stops it
+  # outright after 30 seconds.
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
   datasource:
     # On Heroku these come from DATABASE_URL, which is split into its parts when the API starts.
     url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5433}/${DATABASE_NAME:funding}?sslmode=${DATABASE_SSL_MODE:require}
