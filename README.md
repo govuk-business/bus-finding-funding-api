@@ -48,7 +48,8 @@ The layout follows the Ministry of Justice's HMPPS services, which are written i
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
 | `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
-| `scripts/` | Make a key pair, issue a token, change the keys the API on Heroku accepts, deploy to Heroku, compare this API with the TypeScript one, copy schemes between databases |
+| `scripts/` | Make a key pair, issue a token, get a token for yourself, change the keys the API on Heroku accepts, deploy to Heroku, compare this API with the TypeScript one, copy schemes between databases |
+| `http/` | Saved requests for IntelliJ's HTTP Client, which check their own answers |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
 
 ## Tokens
@@ -149,9 +150,11 @@ A developer who wants to call the API on Heroku has their own key pair. The priv
 4. Issue yourself a short token and call the API:
 
    ```sh
-   token="$(scripts/issue-token.sh --client <your name> --days 1 --key ~/.funding-api-key/token-private.pem)"
+   token="$(scripts/local-token.sh --env heroku)"
    curl -H "Authorization: Bearer $token" https://govuk-business-funding-data-7afd870ca62a.herokuapp.com/v1/schemes
    ```
+
+   `scripts/local-token.sh --env heroku` signs with `~/.funding-api-key/token-private.pem` and also saves the token for the requests in the `http` folder, under the `heroku` environment.
 
 Keep your tokens to a day. A token cannot be withdrawn, other than by removing the public key that checks it.
 
@@ -194,8 +197,10 @@ export TOKEN_PUBLIC_KEY="$(cat local/token-public.pem)"
 Then go to http://localhost:8080/docs. To call the API:
 
 ```sh
-curl -H "Authorization: Bearer $(scripts/issue-token.sh --client me --days 1)" http://localhost:8080/v1/schemes
+curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8080/v1/schemes
 ```
+
+`scripts/local-token.sh` makes a key pair the first time, issues a token that lasts a day, and saves it for the requests in the `http` folder, which IntelliJ's HTTP Client runs. See [http/README.md](http/README.md).
 
 - `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so it can run alongside the TypeScript API's database. It keeps its data when it is stopped.
 - The `dev` profile runs the migrations when the API starts and connects to the local database without encryption.
