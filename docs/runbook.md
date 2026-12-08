@@ -2,7 +2,7 @@
 
 How to look after the funding data API when it is running.
 
-> **This is a placeholder.** The API is not deployed yet. The sections below say what is already known, and mark what is to be written once it runs on Heroku. Fill each one in as it becomes true, and remove this note when none are left.
+> **This is still being written.** The API has only just been set up to deploy to Heroku. Sections marked "to be written" are filled in once there is experience of running it. Remove this note when none are left.
 
 ## The service at a glance
 
@@ -12,8 +12,8 @@ How to look after the funding data API when it is running.
 | Who uses it | Find funding. No one else yet |
 | What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted |
 | Who owns it | The GOV.UK Business Find funding team (`@govuk-business/govuk-business-finding-funding-dev`) |
-| Where it runs | To be written: the Heroku app, and its address |
-| Where its database is | To be written: the Heroku Postgres plan |
+| Where it runs | The Heroku app `govuk-business-funding-data`. Its address is on the `heroku` environment in GitHub (**Code > Deployments**) |
+| Where its database is | Heroku Postgres, attached to the same app. Separate from the TypeScript API's database |
 | Hours of support | To be written. It is a prototype, with no out of hours support |
 
 ## Is it healthy?
@@ -37,7 +37,7 @@ The API writes to standard output: a few lines as it starts, and the details of 
 
 A line containing `Unexpected error` means a request failed inside the API, and the client was sent status 500.
 
-To be written: how to read the logs on Heroku, and how long they are kept.
+On Heroku, read them with `heroku logs --tail -a govuk-business-funding-data`, or under **More > View logs** on the app's page. Heroku keeps only the most recent 1,500 lines, and nothing is kept once they roll off.
 
 ## Common tasks
 
@@ -55,11 +55,13 @@ Do this if the private key may have been seen by someone who should not have it.
 
 ### Deploy a new version
 
-To be written, with the deployment workflow.
+Merge the change to `main`. The **Test and deploy** workflow deploys it once the checks pass, and puts the previous version back by itself if the new one does not start or answer. To deploy `main` again without a change, run the workflow by hand from the Actions tab. The [README](../README.md#deploy-to-heroku) describes each step.
 
 ### Go back to the previous version
 
-To be written. Note that a database migration is not undone by going back, which is why a migration must still work with the code that was live before it. See [Guidelines](../guidelines.md#changing-the-database).
+Run `heroku releases -a govuk-business-funding-data` to find the version to go back to, then `heroku rollback v<number> -a govuk-business-funding-data`. This puts back that version's images and its settings, so a setting changed since then goes back too: check `TOKEN_PUBLIC_KEY` afterwards if the key pair has been changed. A database migration is not undone by going back, which is why a migration must still work with the code that was live before it. See [Guidelines](../guidelines.md#changing-the-database).
+
+Then revert the change on `main`, or the next deploy brings it back.
 
 ### Copy schemes from the TypeScript API
 
@@ -73,7 +75,7 @@ To be written. Note that a database migration is not undone by going back, which
 | ------------- | --- |
 | Has the client's token expired? | The summary of the workflow run that issued it gives the date |
 | Was the key pair changed? | A token signed with the old key is refused. Issue a new token |
-| Is `TOKEN_PUBLIC_KEY` set on the API? | To be written: how to check on Heroku |
+| Is `TOKEN_PUBLIC_KEY` set on the API? | `heroku config:get TOKEN_PUBLIC_KEY -a govuk-business-funding-data`. It is a public key, so it is safe to show |
 
 ### Requests get status 403, "HTTPS required"
 
@@ -83,7 +85,9 @@ The client is calling an address that starts with `http://`. It must use `https:
 
 It stops as it starts, with a message that names the setting, if `TOKEN_PUBLIC_KEY` is missing or is not a public key, or if `DATABASE_URL` cannot be read. The message never repeats the database password.
 
-To be written: Heroku's limit of 60 seconds to start, and what the release step's log shows when a migration fails.
+Heroku stops the API if it has not started listening within 60 seconds. Migrations run in the release step, not as the API starts, so they do not count towards that limit.
+
+If a migration fails, the release step fails and Heroku keeps the version that was live. The deploy job's log has the release step's log in a section called "Release step log", with Flyway's error. `heroku releases:output -a govuk-business-funding-data` shows it too.
 
 ### The API is slow or runs out of memory
 
