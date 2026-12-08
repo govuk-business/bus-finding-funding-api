@@ -49,9 +49,27 @@ A token lasts 90 days unless you choose otherwise. The summary of the workflow r
 
 To be written: where the team records each token's expiry date, and who is reminded.
 
-### Change the key pair
+### The keys the API accepts
 
-Do this if the private key may have been seen by someone who should not have it. Every token signed with the old key stops working at once, so every client needs a new token straight away. The steps are in the [README](../README.md#setting-it-up).
+The API accepts a token signed with any of these keys. `scripts/public-keys.sh list` shows the fingerprints of the keys it has now. Each should be on this list, and each on this list should be there.
+
+| Fingerprint | Whose | Private key kept |
+| ----------- | ----- | ---------------- |
+| `79a101b86598d7d0` | The **Issue a token** workflow | As the `TOKEN_PRIVATE_KEY` secret of the `tokens` environment in GitHub |
+
+To add a developer's key, see [Call the API on Heroku from the command line](../README.md#call-the-api-on-heroku-from-the-command-line).
+
+### Remove a key
+
+Do this at once when someone leaves the team, or when a private key may have been seen by someone who should not have it:
+
+```sh
+scripts/public-keys.sh remove <fingerprint>
+```
+
+Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. Take the key off the list above.
+
+If it was the workflow's key, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
 
 ### Deploy a new version
 
@@ -59,7 +77,7 @@ Merge the change to `main`. The **Test and deploy** workflow deploys it once the
 
 ### Go back to the previous version
 
-Run `heroku releases -a govuk-business-funding-data` to find the version to go back to, then `heroku rollback v<number> -a govuk-business-funding-data`. This puts back that version's images and its settings, so a setting changed since then goes back too: check `TOKEN_PUBLIC_KEY` afterwards if the key pair has been changed. A database migration is not undone by going back, which is why a migration must still work with the code that was live before it. See [Guidelines](../guidelines.md#changing-the-database).
+Run `heroku releases -a govuk-business-funding-data` to find the version to go back to, then `heroku rollback v<number> -a govuk-business-funding-data`. This puts back that version's images and its settings, so a setting changed since then goes back too: run `scripts/public-keys.sh list` afterwards if a key has been added or removed since. A database migration is not undone by going back, which is why a migration must still work with the code that was live before it. See [Guidelines](../guidelines.md#changing-the-database).
 
 Then revert the change on `main`, or the next deploy brings it back.
 
@@ -74,8 +92,7 @@ Then revert the change on `main`, or the next deploy brings it back.
 | What to check | How |
 | ------------- | --- |
 | Has the client's token expired? | The summary of the workflow run that issued it gives the date |
-| Was the key pair changed? | A token signed with the old key is refused. Issue a new token |
-| Is `TOKEN_PUBLIC_KEY` set on the API? | `heroku config:get TOKEN_PUBLIC_KEY -a govuk-business-funding-data`. It is a public key, so it is safe to show |
+| Does the API still have the key the token was signed with? | `scripts/public-keys.sh list`, compared with [the keys the API accepts](#the-keys-the-api-accepts). Public keys are safe to show |
 
 ### Requests get status 403, "HTTPS required"
 
@@ -83,7 +100,7 @@ The client is calling an address that starts with `http://`. It must use `https:
 
 ### The API does not start
 
-It stops as it starts, with a message that names the setting, if `TOKEN_PUBLIC_KEY` is missing or is not a public key, or if `DATABASE_URL` cannot be read. The message never repeats the database password.
+It stops as it starts, with a message that names the setting, if `TOKEN_PUBLIC_KEY` is missing, is not a public key or has other text in it, or if `DATABASE_URL` cannot be read. The message never repeats the database password.
 
 Heroku stops the API if it has not started listening within 60 seconds. Migrations run in the release step, not as the API starts, so they do not count towards that limit.
 

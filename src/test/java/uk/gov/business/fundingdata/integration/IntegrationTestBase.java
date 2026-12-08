@@ -43,7 +43,7 @@ public abstract class IntegrationTestBase {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         PostgresTestContainer.setupProperties(registry);
-        registry.add("funding-data.token.public-key", JwtAuthorisationHelper::publicKeyPem);
+        registry.add("funding-data.token.public-key", JwtAuthorisationHelper::publicKeysPem);
     }
 
     // Before each test, so a test can change the data without affecting the next.

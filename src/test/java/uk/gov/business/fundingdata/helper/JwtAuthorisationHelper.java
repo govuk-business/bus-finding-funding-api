@@ -36,16 +36,27 @@ public final class JwtAuthorisationHelper {
     public static final String AUDIENCE = "funding-data-api";
 
     private static final KeyPair KEY_PAIR = newKeyPair();
+    private static final KeyPair SECOND_KEY_PAIR = newKeyPair();
     private static final PrivateKey UNKNOWN_KEY = newKeyPair().getPrivate();
 
     private JwtAuthorisationHelper() {}
 
-    /** The public key the API under test checks tokens with, as the contents of a PEM file. */
+    /** The public key that tokens are signed with unless a test says otherwise, as the contents of a PEM file. */
     public static String publicKeyPem() {
-        var encoder = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8));
-        return "-----BEGIN PUBLIC KEY-----\n"
-                + encoder.encodeToString(KEY_PAIR.getPublic().getEncoded())
-                + "\n-----END PUBLIC KEY-----\n";
+        return pem(KEY_PAIR);
+    }
+
+    /**
+     * The public keys the API under test checks tokens with: the usual one and a second, as a developer's
+     * would be. The contents of two PEM files, one after the other.
+     */
+    public static String publicKeysPem() {
+        return pem(KEY_PAIR) + pem(SECOND_KEY_PAIR);
+    }
+
+    /** The private key of the API's second public key. */
+    public static PrivateKey secondKey() {
+        return SECOND_KEY_PAIR.getPrivate();
     }
 
     /** A key the API does not know, for checking it refuses tokens signed by someone else. */
@@ -62,6 +73,13 @@ public final class JwtAuthorisationHelper {
     public static Consumer<HttpHeaders> setAuthorisation(String... roles) {
         var token = token().roles(roles).sign();
         return headers -> headers.setBearerAuth(token);
+    }
+
+    private static String pem(KeyPair keyPair) {
+        var encoder = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8));
+        return "-----BEGIN PUBLIC KEY-----\n"
+                + encoder.encodeToString(keyPair.getPublic().getEncoded())
+                + "\n-----END PUBLIC KEY-----\n";
     }
 
     private static KeyPair newKeyPair() {
