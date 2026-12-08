@@ -21,7 +21,7 @@ COPY gradlew ./
 COPY gradle ./gradle
 RUN ./gradlew --no-daemon --version
 
-COPY settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY settings.gradle build.gradle gradle.properties ./
 COPY src/main ./src/main
 
 ARG BUILD_NUMBER
