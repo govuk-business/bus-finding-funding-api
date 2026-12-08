@@ -316,7 +316,7 @@ Every change merged to `main` is deployed once the `test` and `docker` checks pa
 3. releases them. Heroku runs the `release` image first, which brings the database up to date. If that fails, the version that was live stays live
 4. checks the new version starts, is still running after Heroku's 60 second limit to start, answers `/health` with `"status":"UP"`, and shows the commit that was deployed at `/info`
 
-If a check in step 4 fails, the script puts back the version that was live before. A database migration is not undone. To deploy again without a code change, run the **Test and deploy** workflow by hand on `main`. The run's summary links to the API's documentation on Heroku.
+If a check in step 4 fails, the script puts back the version that was live before. A database migration is not undone. A rollback also puts back that version's settings. So if a setting is changed while a deploy is running, for example a key added with `scripts/public-keys.sh`, the script does not roll back, because that would undo the change: it fails and says so, and someone checks the app by hand. Changing a setting makes a new release that runs the same images, and the script accepts that as the new version having started. To deploy again without a code change, run the **Test and deploy** workflow by hand on `main`. The run's summary links to the API's documentation on Heroku.
 
 ### Setting it up
 

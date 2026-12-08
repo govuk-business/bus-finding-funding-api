@@ -55,9 +55,19 @@ heroku_api() {
 
 # Puts the release that was live before this deploy back. Only used once the
 # new release is live: a failed build or release step never replaces it.
+#
+# A rollback also puts back that release's settings. So if anyone has made a
+# later release since this deploy's, for example by changing a setting, the
+# rollback is not done, because it would undo their change.
 roll_back() {
   if [ -z "$previous_release" ]; then
     echo "::warning::There is no earlier release to roll back to."
+    return 0
+  fi
+  local latest
+  latest="$(heroku_api --header "Range: version ..; order=desc,max=1" "$app_api/releases" | jq -c 'first')"
+  if [ "$(jq -r '.version' <<<"$latest")" != "$release_version" ]; then
+    echo "::warning::Not rolled back: release v$(jq -r '.version' <<<"$latest") (\"$(jq -r '.description' <<<"$latest")\") was made after this deploy's release v$release_version, and a rollback would undo it. Check the app, and roll back by hand if needed: heroku releases -a $HEROKU_APP_NAME"
     return 0
   fi
   echo "Rolling back to release $previous_release"
@@ -161,7 +171,8 @@ for _ in $(seq 1 6); do
 done
 [ -n "$release" ] || fail "Heroku did not create a new release."
 release_id="$(jq -r '.id' <<<"$release")"
-echo "Release v$(jq -r '.version' <<<"$release") created. Waiting for the release step."
+release_version="$(jq -r '.version' <<<"$release")"
+echo "Release v$release_version created. Waiting for the release step."
 
 # The release step brings the database up to date before the new release
 # goes live. If it fails, Heroku keeps the live release, so there is nothing
@@ -190,10 +201,13 @@ esac
 
 echo "Release step succeeded. Waiting for the new release to start."
 
-# Prints how many web dynos are on the new release in the given state.
+# Prints how many web dynos are on the new release, or a later one, in the
+# given state. A later release is one made during the deploy, for example by
+# changing a setting, which runs the same images with the new setting. The
+# check of /info below still makes sure the images are this deploy's.
 count_web_dynos() {
-  heroku_api "$app_api/dynos" | jq --arg release "$release_id" --arg state "$1" \
-    '[.[] | select(.type == "web" and .release.id == $release)] | map(select(.state == $state)) | length'
+  heroku_api "$app_api/dynos" | jq --argjson version "$release_version" --arg state "$1" \
+    '[.[] | select(.type == "web" and .release.version >= $version)] | map(select(.state == $state)) | length'
 }
 
 started=false
