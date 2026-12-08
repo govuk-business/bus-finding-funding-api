@@ -129,7 +129,7 @@ For a real change:
 
 ## Using IntelliJ IDEA
 
-- Open the repository folder. IntelliJ reads `build.gradle.kts` and sets the project up.
+- Open the repository folder. IntelliJ reads `build.gradle` and sets the project up.
 - Set the project's Java version to 25, in **File > Project Structure**.
 - To run the API from IntelliJ, run `FundingDataApi` with the active profile `dev` and the environment variable `TOKEN_PUBLIC_KEY` set to the contents of `local/token-public.pem`.
 - IntelliJ understands the `@Nullable` marks, and warns when a value that can be null is used as if it cannot. Take those warnings seriously: the build does not check them yet (see [FF-209](https://gov-uk.atlassian.net/browse/FF-209)).
