@@ -3,7 +3,7 @@
 #   ./gradlew bootRun --args='--spring.profiles.active=dev'
 #
 # Migrations run when the API starts, the local database does not use encryption, and logs are plain lines
-# rather than JSON, which are easier to read in a terminal.
+# rather than JSON, which are easier to read in a terminal. LOG_FORMAT=ecs shows the JSON instead.
 DATABASE_SSL_MODE: disable
 
 spring:
@@ -13,4 +13,4 @@ spring:
 logging:
   structured:
     format:
-      console: ""
+      console: ${LOG_FORMAT:}

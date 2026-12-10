@@ -21,9 +21,8 @@ class TokenDetailsFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        if (request.getAttribute(TokenDetails.ATTRIBUTE) instanceof TokenDetails details
-                && SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token) {
-            details.record(token.getToken().getSubject(), token.getToken().getId());
+        if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token) {
+            new TokenDetails(token.getToken().getSubject(), token.getToken().getId()).keepWith(request);
         }
         filterChain.doFilter(request, response);
     }

@@ -5,8 +5,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,13 +20,15 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import uk.gov.business.fundingdata.resource.SchemeResource;
 
 /**
- * Logs one line for each request: the request's identifier, method, path, filters, status, how long it took, and
- * the client and token identifier from the token, if it had a valid one. See "Logs" in README.md.
+ * Logs one line for each request: the request's identifier, method, path, scheme filters, status, how long it
+ * took, and the client and token identifier from the token, if it had a valid one. See "Logs" in README.md.
  *
  * <p>It never logs the token, any other header, or the caller's IP address, which is personal data. The platform
- * in front of the API logs IP addresses where they are needed.
+ * in front of the API logs IP addresses where they are needed. Of the query string, only the scheme filters are
+ * logged, so a token or anything else sent in the address by mistake is not.
  *
  * <p>It runs first, so that a request refused by any later filter or by security is logged too. Health checks
  * that pass are not logged, because a load balancer makes them every few seconds.
@@ -50,23 +56,23 @@ public class RequestLogFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String requestId = requestId(request.getHeader(REQUEST_ID_HEADER));
-        var tokenDetails = new TokenDetails();
-        request.setAttribute(TokenDetails.ATTRIBUTE, tokenDetails);
         response.setHeader(REQUEST_ID_HEADER, requestId);
 
         long started = System.nanoTime();
         boolean failed = true;
-        MDC.put(REQUEST_ID_KEY, requestId);
-        try {
-            filterChain.doFilter(request, response);
-            failed = false;
-        } finally {
-            // An error that escaped every handler becomes status 500, whatever the response said so far.
-            int status = failed ? 500 : response.getStatus();
-            if (!isPassingHealthCheck(request, status)) {
-                log(request, status, System.nanoTime() - started, tokenDetails);
+        // Removed from the thread when the request ends, even if writing the line fails.
+        try (var _ = MDC.putCloseable(REQUEST_ID_KEY, requestId)) {
+            try {
+                filterChain.doFilter(request, response);
+                failed = false;
+            } finally {
+                // An error that escaped every handler becomes status 500, unless a status has already been sent,
+                // for example when the client went away part way through a response.
+                int status = failed && !response.isCommitted() ? 500 : response.getStatus();
+                if (!isPassingHealthCheck(request, status)) {
+                    log(request, status, System.nanoTime() - started, TokenDetails.of(request));
+                }
             }
-            MDC.remove(REQUEST_ID_KEY);
         }
     }
 
@@ -76,23 +82,56 @@ public class RequestLogFilter extends OncePerRequestFilter {
                 : UUID.randomUUID().toString();
     }
 
+    // The same paths as the health checks in ResourceServerConfiguration.OPEN_PATHS: /health and /health/...
     private static boolean isPassingHealthCheck(HttpServletRequest request, int status) {
-        return request.getRequestURI().startsWith("/health") && status < 400;
+        String path = request.getRequestURI();
+        return (path.equals("/health") || path.startsWith("/health/")) && status < 400;
     }
 
-    private static void log(HttpServletRequest request, int status, long durationNanos, TokenDetails tokenDetails) {
+    private static void log(
+            HttpServletRequest request, int status, long durationNanos, @Nullable TokenDetails tokenDetails) {
         var line = log.atInfo()
                 .addKeyValue("http.request.method", request.getMethod())
                 .addKeyValue("url.path", request.getRequestURI())
                 .addKeyValue("http.response.status_code", status)
                 .addKeyValue("event.duration", durationNanos);
-        // The filters on a list of schemes. They say what was asked for, and hold nothing personal.
-        if (request.getQueryString() != null) {
-            line = line.addKeyValue("url.query", request.getQueryString());
+        String filters = schemeFilters(request.getQueryString());
+        if (!filters.isEmpty()) {
+            line = line.addKeyValue("url.query", filters);
         }
-        if (tokenDetails.client() != null) {
-            line = line.addKeyValue("user.name", tokenDetails.client()).addKeyValue("token.id", tokenDetails.tokenId());
+        if (tokenDetails != null && hasText(tokenDetails.client())) {
+            line = line.addKeyValue("user.name", tokenDetails.client());
+        }
+        if (tokenDetails != null && hasText(tokenDetails.tokenId())) {
+            line = line.addKeyValue("token.id", tokenDetails.tokenId());
         }
         line.log("{} {} {} in {} ms", request.getMethod(), request.getRequestURI(), status, durationNanos / 1_000_000);
+    }
+
+    /**
+     * The parts of a query string that are scheme filters, as they were sent, for example {@code type=loan}.
+     * Anything else is left out, so a token or other value sent in the address by mistake is never logged.
+     */
+    static String schemeFilters(@Nullable String queryString) {
+        if (queryString == null) {
+            return "";
+        }
+        return Arrays.stream(queryString.split("&"))
+                .filter(part -> SchemeResource.FILTERS.contains(name(part)))
+                .collect(Collectors.joining("&"));
+    }
+
+    private static String name(String part) {
+        int equals = part.indexOf('=');
+        String encoded = equals < 0 ? part : part.substring(0, equals);
+        try {
+            return URLDecoder.decode(encoded, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException _) {
+            return "";
+        }
+    }
+
+    private static boolean hasText(@Nullable String value) {
+        return value != null && !value.isBlank();
     }
 }

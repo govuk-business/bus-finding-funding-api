@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.token;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.config.RequestLogFilter;
@@ -45,6 +48,23 @@ class RequestLogTest extends IntegrationTestBase {
         assertThat(line.at("/token/id").asString()).isNotBlank();
         assertThat(line.at("/message").asString()).startsWith("GET /v1/schemes 200 in ");
 
+        assertThat(output.getAll()).doesNotContain(token);
+    }
+
+    @Test
+    void tokenSentInTheAddressByMistakeIsNotLogged(CapturedOutput output) {
+        String token = token().sign();
+        webTestClient
+                .get()
+                .uri("/v1/schemes?type=loan&access_token=" + token)
+                .header("X-Request-Id", "token-in-address")
+                .exchange()
+                .expectStatus()
+                // Only the Authorization header is read for a token, so this request has none.
+                .isUnauthorized();
+
+        assertThat(requestLine(output, "token-in-address").at("/url/query").asString())
+                .isEqualTo("type=loan");
         assertThat(output.getAll()).doesNotContain(token);
     }
 
@@ -168,12 +188,22 @@ class RequestLogTest extends IntegrationTestBase {
         return output.getOut()
                 .lines()
                 .filter(line -> line.startsWith("{"))
-                .map(jsonMapper::readTree)
+                .map(this::readOrNull)
+                .filter(Objects::nonNull)
                 .filter(line -> RequestLogFilter.class
                         .getName()
                         .equals(line.at("/log/logger").asString()))
                 .filter(line -> requestId.equals(line.at("/http/request/id").asString()))
                 .toList();
+    }
+
+    // A line still being written while the test looks is skipped, and found on the next look.
+    private @Nullable JsonNode readOrNull(String line) {
+        try {
+            return jsonMapper.readTree(line);
+        } catch (JacksonException _) {
+            return null;
+        }
     }
 
     private static void pause(long millis) {
