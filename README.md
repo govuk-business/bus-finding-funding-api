@@ -180,6 +180,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
 | `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
 | `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it on Heroku |
+| `LOG_FORMAT` | The format logs are written in: `ecs` unless set. See [Logs](#logs) |
 | `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
 | `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the API was built from, shown at `/info`. The container image sets them |
 
@@ -301,7 +302,25 @@ java -jar build/libs/app.jar --spring.profiles.active=release
 
 ## Logs
 
-The API writes to standard output: a few lines when it starts, and the details of any unexpected error. It never writes a token to the logs.
+The API writes its logs to standard output as JSON, one object to a line, in the [Elastic Common Schema](https://www.elastic.co/guide/en/ecs/current/index.html), so a log service can search them by field. With the `dev` profile it writes plain lines instead, which are easier to read in a terminal. `LOG_FORMAT` chooses another of [Spring Boot's formats](https://docs.spring.io/spring-boot/reference/features/logging.html#features.logging.structured).
+
+It logs a few lines when it starts, the details of any unexpected error, and **one line for each request**, written by `config/RequestLogFilter.java`:
+
+| Field | What it holds |
+| ----- | ------------- |
+| `http.request.id` | The request's identifier, also on every other line logged during the request. Taken from the `X-Request-Id` header, which Heroku's router and Find funding send, or made up if there is none. Sent back in the same header |
+| `http.request.method`, `url.path`, `url.query` | What was asked for. The query holds only the filters on a list of schemes |
+| `http.response.status_code` | The status the API answered with |
+| `event.duration` | How long the API took, in nanoseconds |
+| `user.name`, `token.id` | The client the token was issued to, and the token's own identifier, when the token was valid. Missing when there was no valid token |
+
+For example:
+
+```json
+{"@timestamp":"2026-12-10T15:03:12.364674Z","log":{"level":"INFO","logger":"uk.gov.business.fundingdata.config.RequestLogFilter"},"message":"GET /v1/schemes 200 in 50 ms","http":{"request":{"id":"abc-123","method":"GET"},"response":{"status_code":200}},"url":{"path":"/v1/schemes","query":"type=loan"},"event":{"duration":50127250},"user":{"name":"find-funding"},"token":{"id":"51ee0416f5d512096b980acead110ae9"}}
+```
+
+The API never logs a token, any other request header, or the caller's IP address, which is personal data. Where IP addresses are needed, for example to look into an attack, they come from the platform's own logs: Heroku's router now, and the load balancer on AWS. Health checks that pass are not logged, because a load balancer makes them every few seconds. `RequestLogTest` checks all of this.
 
 ## Deploy to Heroku
 

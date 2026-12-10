@@ -33,11 +33,19 @@ To be written: who watches these checks, and how the team is told when one fails
 
 ## Logs
 
-The API writes to standard output: a few lines as it starts, and the details of any unexpected error. It never writes a token to the logs.
+The API writes JSON lines to standard output: a few as it starts, the details of any unexpected error, and one for each request. The [README](../README.md#logs) lists the fields. It never writes a token or an IP address to the logs.
 
-A line containing `Unexpected error` means a request failed inside the API, and the client was sent status 500.
+A line containing `Unexpected error` means a request failed inside the API, and the client was sent status 500. Its `http.request.id` matches the request's own line.
 
 On Heroku, read them with `heroku logs --tail -a govuk-business-funding-data`, or under **More > View logs** on the app's page. Heroku keeps only the most recent 1,500 lines, and nothing is kept once they roll off.
+
+To see the requests only, and who made them:
+
+```sh
+heroku logs -n 1500 -a govuk-business-funding-data | grep -o '{.*RequestLogFilter.*}' | jq -c '{time: ."@timestamp", id: .http.request.id, client: .user.name, request: .message}'
+```
+
+Heroku's router writes its own line for each request, with the caller's IP address. Its `request_id` is the same as the API's `http.request.id`, so the two can be matched when that is needed.
 
 ## Common tasks
 

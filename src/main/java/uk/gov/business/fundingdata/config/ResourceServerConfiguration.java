@@ -33,6 +33,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import uk.gov.business.fundingdata.dto.Problem;
 
@@ -79,6 +80,8 @@ public class ResourceServerConfiguration {
                         .accessDeniedHandler(this::forbidden))
                 .exceptionHandling(handling ->
                         handling.authenticationEntryPoint(this::unauthorised).accessDeniedHandler(this::forbidden))
+                // Records which client the token was for, once it has been checked, for the request log.
+                .addFilterAfter(new TokenDetailsFilter(), BearerTokenAuthenticationFilter.class)
                 .build();
     }
 

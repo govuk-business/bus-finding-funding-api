@@ -48,6 +48,16 @@ server:
     whitelabel:
       enabled: false
 
+# Logs are written as JSON in the Elastic Common Schema, one object to a line, so a log service can search them
+# by field. LOG_FORMAT can choose another of Spring Boot's formats. The dev profile writes plain lines instead.
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+    ecs:
+      service:
+        version: ${BUILD_NUMBER:local}
+
 management:
   endpoints:
     web:

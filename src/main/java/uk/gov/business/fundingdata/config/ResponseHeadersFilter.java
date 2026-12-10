@@ -15,11 +15,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Adds the headers every response has: the API is not listed in search results, a browser must not guess at
  * what a response is, and nothing can be loaded by a page except on the documentation page.
  *
- * <p>It runs first, so that a request refused by a later filter gets the headers too.
+ * <p>It runs before every filter apart from the request log, so that a request refused by a later filter gets the
+ * headers too.
  */
 @Component
 @ConditionalOnWebApplication
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class ResponseHeadersFilter extends OncePerRequestFilter {
 
     private static final String JSON_POLICY = "default-src 'none'; frame-ancestors 'none'";
