@@ -143,14 +143,25 @@ class RequestLogTest extends IntegrationTestBase {
                 .expectStatus()
                 .isOk();
 
-        assertThat(requestLines(output, "health-check")).isEmpty();
+        assertThat(requestLinesAfterAPause(output, "health-check")).isEmpty();
     }
 
-    // The request log's line for the request with this identifier. There must be exactly one.
+    // The request log's line for the request with this identifier. There must be exactly one. The line is written
+    // just after the response is sent, so it can arrive a moment after the test has its answer: wait for it.
     private JsonNode requestLine(CapturedOutput output, String requestId) {
         List<JsonNode> lines = requestLines(output, requestId);
+        for (int waited = 0; lines.isEmpty() && waited < 2000; waited += 20) {
+            pause(20);
+            lines = requestLines(output, requestId);
+        }
         assertThat(lines).as("request log lines for %s", requestId).hasSize(1);
         return lines.getFirst();
+    }
+
+    // Lines that should not be written: give them the same chance to arrive before looking.
+    private List<JsonNode> requestLinesAfterAPause(CapturedOutput output, String requestId) {
+        pause(500);
+        return requestLines(output, requestId);
     }
 
     private List<JsonNode> requestLines(CapturedOutput output, String requestId) {
@@ -163,5 +174,14 @@ class RequestLogTest extends IntegrationTestBase {
                         .equals(line.at("/log/logger").asString()))
                 .filter(line -> requestId.equals(line.at("/http/request/id").asString()))
                 .toList();
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 }
