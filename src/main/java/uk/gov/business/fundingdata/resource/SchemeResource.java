@@ -35,7 +35,9 @@ import uk.gov.business.fundingdata.service.UnknownFilterException;
 @Tag(name = "Schemes")
 public class SchemeResource {
 
-    private static final List<String> FILTERS = List.of("type", "sector", "purpose");
+    /** The filters a list of schemes takes. Only these are written to the request log. */
+    public static final List<String> FILTERS = List.of("type", "sector", "purpose");
+
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
 
     private final SchemeService schemeService;

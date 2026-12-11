@@ -26,7 +26,7 @@ import uk.gov.business.fundingdata.dto.Problem;
  */
 @Component
 @ConditionalOnWebApplication
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class HttpsOnlyFilter extends OncePerRequestFilter {
 
     public static final String HTTPS_REQUIRED_TITLE = "HTTPS required";
