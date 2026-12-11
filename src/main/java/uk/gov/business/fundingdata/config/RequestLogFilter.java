@@ -65,6 +65,12 @@ public class RequestLogFilter extends OncePerRequestFilter {
             try {
                 filterChain.doFilter(request, response);
                 failed = false;
+            } catch (IOException | ServletException | RuntimeException e) {
+                // An error that no handler dealt with. ApiExceptionHandler logs errors in the endpoints, so this
+                // is one from a filter or from Spring itself. Logged here, while the request's identifier is still
+                // on the thread, so it can be matched to the request's own line. Tomcat then answers with 500.
+                log.error("Request failed with an error that nothing else handled", e);
+                throw e;
             } finally {
                 // An error that escaped every handler becomes status 500, unless a status has already been sent,
                 // for example when the client went away part way through a response.

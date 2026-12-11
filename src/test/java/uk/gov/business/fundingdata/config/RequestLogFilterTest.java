@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.assertj.core.api.Assertions.assertThatRuntimeException;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -60,8 +61,26 @@ class RequestLogFilterTest {
                     throw new IllegalStateException("escaped");
                 }));
 
-        assertThat(fields(onlyLine())).containsEntry("http.response.status_code", 500);
+        assertThat(fields(requestLine())).containsEntry("http.response.status_code", 500);
         assertThat(MDC.get(RequestLogFilter.REQUEST_ID_KEY)).isNull();
+    }
+
+    @Test
+    void errorThatEscapesIsLoggedWithTheRequestId() {
+        var error = new IllegalStateException("nothing handled this");
+        assertThatRuntimeException()
+                .isThrownBy(() -> handle(request("/v1/schemes", "logged-error"), (request, response) -> {
+                    throw error;
+                }))
+                .isSameAs(error);
+
+        ILoggingEvent logged = appender.list.stream()
+                .filter(line -> line.getLevel() == Level.ERROR)
+                .findFirst()
+                .orElseThrow();
+        assertThat(logged.getThrowableProxy().getMessage()).isEqualTo("nothing handled this");
+        assertThat(logged.getMDCPropertyMap()).containsEntry(RequestLogFilter.REQUEST_ID_KEY, "logged-error");
+        assertThat(fields(requestLine())).containsEntry("http.response.status_code", 500);
     }
 
     @Test
@@ -73,7 +92,7 @@ class RequestLogFilterTest {
                     throw new IOException("the client went away");
                 }));
 
-        assertThat(fields(onlyLine())).containsEntry("http.response.status_code", 200);
+        assertThat(fields(requestLine())).containsEntry("http.response.status_code", 200);
     }
 
     @Test
@@ -141,6 +160,15 @@ class RequestLogFilterTest {
     private static FilterChain withToken(@Nullable String client, @Nullable String tokenId) {
         return (request, response) ->
                 new TokenDetails(client, tokenId).keepWith((jakarta.servlet.http.HttpServletRequest) request);
+    }
+
+    // The request's own line, when an error may have been logged as well.
+    private ILoggingEvent requestLine() {
+        var lines = appender.list.stream()
+                .filter(line -> line.getLevel() == Level.INFO)
+                .toList();
+        assertThat(lines).hasSize(1);
+        return lines.getFirst();
     }
 
     private ILoggingEvent onlyLine() {
