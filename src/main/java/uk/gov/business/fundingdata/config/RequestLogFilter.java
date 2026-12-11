@@ -105,6 +105,12 @@ public class RequestLogFilter extends OncePerRequestFilter {
         if (!filters.isEmpty()) {
             line = line.addKeyValue("url.query", filters);
         }
+        // How many parts of the query were not scheme filters, so something unexpected in the address shows up
+        // without its text being logged.
+        int leftOut = queryPartsLeftOut(request.getQueryString());
+        if (leftOut > 0) {
+            line = line.addKeyValue("labels.query_parts_left_out", leftOut);
+        }
         if (tokenDetails != null && hasText(tokenDetails.client())) {
             line = line.addKeyValue("user.name", tokenDetails.client());
         }
@@ -125,6 +131,20 @@ public class RequestLogFilter extends OncePerRequestFilter {
         return Arrays.stream(queryString.split("&"))
                 .filter(part -> SchemeResource.FILTERS.contains(name(part)))
                 .collect(Collectors.joining("&"));
+    }
+
+    /**
+     * How many parts of a query string are not scheme filters: unknown parameters, such as a token sent in the
+     * address by mistake, and parts whose name cannot be read. Empty parts, as in {@code a=1&&b=2}, are not
+     * counted.
+     */
+    static int queryPartsLeftOut(@Nullable String queryString) {
+        if (queryString == null) {
+            return 0;
+        }
+        return (int) Arrays.stream(queryString.split("&"))
+                .filter(part -> !part.isEmpty() && !SchemeResource.FILTERS.contains(name(part)))
+                .count();
     }
 
     private static String name(String part) {

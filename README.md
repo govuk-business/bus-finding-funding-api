@@ -310,6 +310,7 @@ It logs a few lines when it starts, the details of any unexpected error, and **o
 | ----- | ------------- |
 | `http.request.id` | The request's identifier, also on every other line logged during the request. Taken from the `X-Request-Id` header, which Heroku's router and Find funding send, or made up if there is none. Sent back in the same header |
 | `http.request.method`, `url.path`, `url.query` | What was asked for. Only the scheme filters (`type`, `sector`, `purpose`) are kept from the query, so a token or anything else sent in the address by mistake is not logged |
+| `labels.query_parts_left_out` | How many parts of the query were not scheme filters and so were left out, such as a token sent in the address by mistake, or a part whose name could not be read. Only there when something was left out. Their text is never logged |
 | `http.response.status_code` | The status the API answered with |
 | `event.duration` | How long the API took, in nanoseconds |
 | `user.name`, `token.id` | The client the token was issued to (its `sub`), and the token's own identifier (its `jti`), when the token was valid. Each is left out when the token does not have it, or there was no valid token |

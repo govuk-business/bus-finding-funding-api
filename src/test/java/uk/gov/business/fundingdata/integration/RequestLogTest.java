@@ -63,8 +63,9 @@ class RequestLogTest extends IntegrationTestBase {
                 // Only the Authorization header is read for a token, so this request has none.
                 .isUnauthorized();
 
-        assertThat(requestLine(output, "token-in-address").at("/url/query").asString())
-                .isEqualTo("type=loan");
+        JsonNode line = requestLine(output, "token-in-address");
+        assertThat(line.at("/url/query").asString()).isEqualTo("type=loan");
+        assertThat(line.at("/labels/query_parts_left_out").asInt()).isEqualTo(1);
         assertThat(output.getAll()).doesNotContain(token);
     }
 

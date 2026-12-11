@@ -135,8 +135,31 @@ class RequestLogFilterTest {
         nothingKnown.setQueryString("access_token=eyJ.secret.sig");
         handle(nothingKnown, (request, response) -> {});
 
-        assertThat(fields(appender.list.get(0))).containsEntry("url.query", "type=loan&sector=agriculture");
-        assertThat(fields(appender.list.get(1))).doesNotContainKey("url.query");
+        assertThat(fields(appender.list.get(0)))
+                .containsEntry("url.query", "type=loan&sector=agriculture")
+                .containsEntry("labels.query_parts_left_out", 2);
+        assertThat(fields(appender.list.get(1)))
+                .doesNotContainKey("url.query")
+                .containsEntry("labels.query_parts_left_out", 1);
+    }
+
+    @Test
+    void countOfQueryPartsLeftOutIsOnlyLoggedWhenSomethingWasLeftOut() throws Exception {
+        var onlyFilters = request("/v1/schemes", "only-filters");
+        onlyFilters.setQueryString("type=loan&type=grant");
+        handle(onlyFilters, (request, response) -> {});
+        handle(request("/v1/schemes", "no-query"), (request, response) -> {});
+
+        assertThat(appender.list)
+                .allSatisfy(line -> assertThat(fields(line)).doesNotContainKey("labels.query_parts_left_out"));
+    }
+
+    @Test
+    void queryPartsLeftOutCountsUnknownAndUnreadableNamesButNotEmptyParts() {
+        assertThat(RequestLogFilter.queryPartsLeftOut(null)).isZero();
+        assertThat(RequestLogFilter.queryPartsLeftOut("type=loan&&sector=")).isZero();
+        assertThat(RequestLogFilter.queryPartsLeftOut("type=loan&access_token=x&%zz=1&type%3D=y&&name"))
+                .isEqualTo(4);
     }
 
     @Test
