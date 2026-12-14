@@ -3,9 +3,7 @@ package uk.gov.business.fundingdata.resource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.secondKey;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.token;
-import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.unknownKey;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -15,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
-import org.springframework.test.web.reactive.server.WebTestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.integration.IntegrationTestBase;
@@ -417,18 +414,6 @@ class SchemeResourceTest extends IntegrationTestBase {
         }
     }
 
-    private WebTestClient.ResponseSpec get(String uri) {
-        return webTestClient.get().uri(uri).headers(setAuthorisation()).exchange();
-    }
-
-    private WebTestClient.ResponseSpec getWithToken(String uri, String token) {
-        return webTestClient
-                .get()
-                .uri(uri)
-                .headers(headers -> headers.setBearerAuth(token))
-                .exchange();
-    }
-
     // The identifiers of the schemes a list request returns.
     private List<String> ids(String query) {
         var body = get("/v1/schemes?" + query)
@@ -443,70 +428,5 @@ class SchemeResourceTest extends IntegrationTestBase {
                 .valueStream()
                 .map(scheme -> scheme.get("id").asString())
                 .toList();
-    }
-
-    private static WebTestClient.BodyContentSpec expectProblem(
-            WebTestClient.ResponseSpec response, int status, String title) {
-        return response.expectStatus()
-                .isEqualTo(status)
-                .expectHeader()
-                .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-                .expectBody()
-                .jsonPath("type")
-                .isEqualTo("about:blank")
-                .jsonPath("title")
-                .isEqualTo(title)
-                .jsonPath("status")
-                .isEqualTo(status);
-    }
-
-    // The checks every protected endpoint must pass.
-    private void assertSecured(String uri) {
-        var noToken = webTestClient
-                .get()
-                .uri(uri)
-                .exchange()
-                .expectHeader()
-                .valueEquals("WWW-Authenticate", "Bearer")
-                .expectHeader()
-                .valueEquals("Cache-Control", "no-store");
-        expectProblem(noToken, 401, "Token required")
-                .jsonPath("detail")
-                .isEqualTo("Send your token in the Authorization header, as the word Bearer followed by the token");
-
-        // A valid token without the role: one with other roles, with an empty list, or with no list at all
-        var withoutTheRole = List.of(
-                token().roles("BANANAS").sign(),
-                token().roles().sign(),
-                token().withoutRolesClaim().sign());
-        for (var token : withoutTheRole) {
-            var response = getWithToken(uri, token).expectHeader().valueEquals("Cache-Control", "no-store");
-            expectProblem(response, 403, "Not allowed")
-                    .jsonPath("detail")
-                    .isEqualTo("The token does not have the role this needs");
-        }
-
-        // Tokens that are not valid
-        var notValid = List.of(
-                token().expiresIn(Duration.ofMinutes(-5)).sign(),
-                token().withoutExpiry().sign(),
-                token().signedWith(unknownKey()).sign(),
-                token().issuer("someone-else").sign(),
-                token().audience("another-api").sign(),
-                "not-a-token");
-        for (var token : notValid) {
-            var response = getWithToken(uri, token)
-                    .expectHeader()
-                    .valueEquals("WWW-Authenticate", "Bearer error=\"invalid_token\"");
-            expectProblem(response, 401, "Token not recognised");
-        }
-
-        // Not sent as a Bearer token
-        var basic = webTestClient
-                .get()
-                .uri(uri)
-                .header("Authorization", "Basic " + token().sign())
-                .exchange();
-        expectProblem(basic, 401, "Token not recognised");
     }
 }
