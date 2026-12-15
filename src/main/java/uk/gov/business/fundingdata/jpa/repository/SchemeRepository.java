@@ -15,8 +15,8 @@ import uk.gov.business.fundingdata.dto.Scheme;
  * <p>The database builds each scheme as JSON, with the same SQL as the TypeScript API this replaces, so the
  * two publish the same thing.
  *
- * <p>Reads stay here when endpoints that change data are added. Those will use database mapping classes, but
- * a scheme is spread over many tables, and this reads it in one query.
+ * <p>Schemes are always read here. {@link SchemeWriter} saves them with database mapping classes, but a scheme
+ * is spread over many tables, and this reads it in one query.
  */
 @Repository
 public class SchemeRepository {
@@ -128,6 +128,14 @@ public class SchemeRepository {
                 .param("id", id)
                 .query((rs, _) -> readScheme(rs.getString("scheme")))
                 .optional();
+    }
+
+    public boolean exists(String id) {
+        return jdbcClient
+                .sql("select exists (select 1 from schemes where id = :id)")
+                .param("id", id)
+                .query(Boolean.class)
+                .single();
     }
 
     private Scheme readScheme(String json) {

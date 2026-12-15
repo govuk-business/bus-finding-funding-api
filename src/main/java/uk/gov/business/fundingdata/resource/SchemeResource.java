@@ -3,28 +3,41 @@ package uk.gov.business.fundingdata.resource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.config.OpenApiConfiguration;
 import uk.gov.business.fundingdata.constants.Roles;
+import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.dto.SchemeList;
+import uk.gov.business.fundingdata.dto.ValidationProblem;
+import uk.gov.business.fundingdata.service.ChangedBy;
 import uk.gov.business.fundingdata.service.SchemeService;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
 
@@ -39,6 +52,28 @@ public class SchemeResource {
     public static final List<String> FILTERS = List.of("type", "sector", "purpose");
 
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
+
+    private static final String ADD_DESCRIPTION = """
+            Adds a new scheme. Send the whole scheme in the format the API publishes.
+
+            Every rule is checked before anything is saved, and every problem is reported in one response. The rules are:
+
+            - `id` matches the published pattern and is at most 100 characters. It never changes.
+            - Every value that comes from a fixed list is on that list in `GET /v1/lists`.
+            - The details for a loan, a grant or equity investment are given only for a scheme of that type.
+            - `amount.min` is not above `amount.max`, neither is below 0 or above 2,147,483,647, and `matchFundingPercent` is from 0 to 100.
+            - `url` and `applicationUrl` start with `https://`.
+            - `reviewBy` is not before `checkedOn`.
+            - `replacedBy` names another scheme that exists.
+            - `eligibility` has at least one statement, and no more than 100.
+            - Text values are not empty or only spaces, no list holds the same value twice, and no property is sent that the API does not recognise.
+            - `areas.countries` and `areas.regions` are given by name, and `areas.localAuthorities` by the code of a district or unitary authority, as they are published. To cover a whole county, list its districts: `GET /v1/lists` gives the districts in each county.
+
+            A scheme that passes these checks, but has an ID that is already used, is refused with 409.
+
+            A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
+
+            The service that made the change comes from the token, and the person from the `X-Changed-By` header.""";
 
     private final SchemeService schemeService;
 
@@ -128,6 +163,71 @@ public class SchemeResource {
                     @PathVariable
                     String id) {
         return cached(schemeService.getScheme(id));
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @Operation(
+            operationId = "addScheme",
+            summary = "Add a funding scheme",
+            description = ADD_DESCRIPTION + "\n\nRequires role " + Roles.WRITE,
+            requestBody =
+                    @RequestBody(
+                            required = true,
+                            content =
+                                    @Content(
+                                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                                            schema = @Schema(implementation = NewScheme.class))),
+            responses = {
+                @ApiResponse(
+                        responseCode = "201",
+                        description = "The scheme was added. The body is the scheme as it is now published.",
+                        headers =
+                                @Header(
+                                        name = HttpHeaders.LOCATION,
+                                        description = "The address of the new scheme.",
+                                        schema = @Schema(type = "string"))),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The scheme breaks one or more rules, the person was not given, or the request "
+                                + "could not be read. Nothing was saved.",
+                        content =
+                                @Content(
+                                        mediaType = PROBLEM_JSON,
+                                        schema = @Schema(implementation = ValidationProblem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = "The token is missing, has expired or is not recognised. A token with the write "
+                                + "role signed by a key that cannot carry it is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = "The token does not have the role this needs. Requires role " + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "The scheme passes every check, but its ID is already used. Nothing was saved.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "415",
+                        description = "The request body is not sent as `application/json`.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public ResponseEntity<Scheme> addScheme(
+            @Parameter(
+                            description = "The work email address of the signed-in person who made the change. The API "
+                                    + "cannot check it.",
+                            required = true,
+                            schema = @Schema(type = "string", format = "email", maxLength = 254))
+                    @RequestHeader(name = ChangedBy.HEADER, required = false)
+                    @Nullable String person,
+            @org.springframework.web.bind.annotation.RequestBody JsonNode scheme,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
+        var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
+        Scheme added = schemeService.addScheme(scheme, changedBy);
+        return ResponseEntity.created(URI.create("/v1/schemes/" + added.id()))
+                .cacheControl(CacheControl.noStore())
+                .body(added);
     }
 
     // Only the client that asked can keep a response. A shared cache must not give it to another caller.

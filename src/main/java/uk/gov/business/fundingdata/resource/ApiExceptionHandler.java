@@ -15,8 +15,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import uk.gov.business.fundingdata.dto.Problem;
+import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ApiException;
+import uk.gov.business.fundingdata.service.InvalidSchemeException;
 import uk.gov.business.fundingdata.service.InvalidTypeException;
+import uk.gov.business.fundingdata.service.PersonNotGivenException;
+import uk.gov.business.fundingdata.service.SchemeExistsException;
 import uk.gov.business.fundingdata.service.SchemeNotFoundException;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
 
@@ -39,10 +43,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      * error on it is given a response here.
      */
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<Problem> handleApiException(ApiException e) {
+    public ResponseEntity<?> handleApiException(ApiException e) {
         return switch (e) {
             case UnknownFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Unknown filter", e.getMessage());
             case InvalidTypeException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid type", e.getMessage());
+            case InvalidSchemeException invalid -> problems(invalid);
+            case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
+            case SchemeExistsException _ -> problem(HttpStatus.CONFLICT, "Scheme already exists", e.getMessage());
             case SchemeNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Scheme not found", e.getMessage());
         };
     }
@@ -93,6 +100,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         }
         String name = status.getReasonPhrase().toLowerCase(Locale.ROOT);
         return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
+    }
+
+    private static ResponseEntity<ValidationProblem> problems(InvalidSchemeException e) {
+        var status = HttpStatus.BAD_REQUEST;
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new ValidationProblem(status, "The scheme has problems", e.getMessage(), e.getErrors()));
     }
 
     private static ResponseEntity<Problem> problem(HttpStatus status, String title, @Nullable String detail) {

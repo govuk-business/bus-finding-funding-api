@@ -125,6 +125,8 @@ public final class JwtAuthorisationHelper {
         private String issuer = ISSUER;
         private String audience = AUDIENCE;
         private PrivateKey privateKey = KEY_PAIR.getPrivate();
+        private @Nullable String client = "find-funding";
+        private @Nullable String identifier = UUID.randomUUID().toString();
 
         private TokenBuilder() {}
 
@@ -169,6 +171,18 @@ public final class JwtAuthorisationHelper {
             return this;
         }
 
+        /** The client the token says it is for, or null for a token that does not say. */
+        public TokenBuilder client(@Nullable String client) {
+            this.client = client;
+            return this;
+        }
+
+        /** The token's own identifier, or null for a token with none. */
+        public TokenBuilder identifier(@Nullable String identifier) {
+            this.identifier = identifier;
+            return this;
+        }
+
         public TokenBuilder signedWith(PrivateKey privateKey) {
             this.privateKey = privateKey;
             return this;
@@ -177,8 +191,8 @@ public final class JwtAuthorisationHelper {
         public String sign() {
             var now = Instant.now();
             var claims = new JWTClaimsSet.Builder()
-                    .jwtID(UUID.randomUUID().toString())
-                    .subject("find-funding")
+                    .jwtID(identifier)
+                    .subject(client)
                     .issuer(issuer)
                     .audience(audience)
                     .issueTime(Date.from(now));

@@ -175,6 +175,19 @@ class OpenApiDocsTest extends IntegrationTestBase {
                 .containsExactlyInAnyOrder("array", "null");
     }
 
+    // Only what is sent is closed. What is read stays open, because properties may be added to it.
+    @Test
+    void specificationSaysThatUnknownPropertyIsRefusedWhenSchemeIsSentButNotWhenItIsRead() {
+        var schemas = specification().at("/components/schemas");
+
+        assertThat(schemas.at("/NewScheme/unevaluatedProperties").isBoolean()).isTrue();
+        assertThat(schemas.at("/NewScheme/unevaluatedProperties").asBoolean()).isFalse();
+        for (var read : List.of("Scheme", "Areas", "Amount")) {
+            assertThat(schemas.at("/" + read).has("unevaluatedProperties")).isFalse();
+            assertThat(schemas.at("/" + read).has("additionalProperties")).isFalse();
+        }
+    }
+
     // A value marked @Nullable in the code is described as one that may be missing. This relies on a setting
     // in application.yml, springdoc's java-nullable-property-customizer, which is off unless switched on.
     @Test
@@ -195,6 +208,15 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .hasSize(2)
                     .contains("null");
         }
+        // May be missing, and is one of a list of values: the list says null too, or it would refuse it
+        for (var property : List.of("supportSpeed", "premisesTenure")) {
+            assertThat(scheme.at("/" + property + "/enum"))
+                    .describedAs(property)
+                    .hasSizeGreaterThan(1)
+                    .last()
+                    .matches(JsonNode::isNull);
+        }
+        assertThat(scheme.at("/type/enum")).isNotEmpty().noneMatch(JsonNode::isNull);
         assertThat(strings(schemas.at("/Problem/properties/detail/type"))).containsExactlyInAnyOrder("string", "null");
         assertThat(strings(schemas.at("/Amount/properties/min/type"))).containsExactlyInAnyOrder("integer", "null");
         assertThat(strings(schemas.at("/Areas/properties/regions/type"))).containsExactlyInAnyOrder("array", "null");

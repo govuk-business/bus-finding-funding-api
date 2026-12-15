@@ -8,7 +8,7 @@ GOV.UK Business is building Find funding, a website where a business answers a f
 
 This API holds the funding schemes and publishes them as JSON. Find funding is its only client today. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
 
-It is a prototype. It can only be read from: there is no way to change a scheme through the API yet.
+It is a prototype. Schemes can be read, and added one at a time. Changing and closing them are being built: see [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how they will look.
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ The schemes come from a workbook kept by TPX and the Department for Business and
 | ---- | ---------- |
 | Language | Java 25 |
 | Framework | Spring Boot 4: Spring MVC for the endpoints, Spring Security for tokens |
-| Database | PostgreSQL 18, read with SQL through Spring's `JdbcClient` |
+| Database | PostgreSQL 18, read with SQL through Spring's `JdbcClient`. Schemes are saved with database mapping classes, through Hibernate |
 | Database changes | Flyway, from the SQL files in `src/main/resources/db/migration` |
 | Specification | OpenAPI 3.1, produced from the code by springdoc and shown with Swagger UI |
 | Build | Gradle, with Spotless for the code style |
@@ -65,6 +65,17 @@ sequenceDiagram
 5. **The repository** (`jpa/repository/SchemeRepository`) runs one SQL query. The database builds each scheme as JSON, and the repository reads that into a `Scheme`.
 6. **Errors** take a different way back. An error in the request is an `ApiException`, and `resource/ApiExceptionHandler` turns it into a response. A refusal by a filter or by Spring Security is written by `config/ProblemWriter`.
 
+### How a scheme is added
+
+A request to add a scheme, `POST /v1/schemes`, passes through the same layers, with more checks.
+
+1. **Spring Security** refuses any request that is not a read unless its token has the write role. It does this before the request's contents are read.
+2. **The resource** takes the scheme as it was sent, the service and the token's identifier from the token, and the person from the `X-Changed-By` header.
+3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules are those of the TypeScript API's import.
+4. **The service** saves the scheme, reads it back in the published format, and records the change. All of that is one transaction: if any part fails, nothing is saved.
+
+If two requests add the same ID at the same moment, the database lets only one through, and the other gets status 409.
+
 These are the layers in [Guidelines for developers](../guidelines.md#layers). The package names, and much of the structure, follow the Ministry of Justice's HMPPS services.
 
 ## The data
@@ -88,9 +99,10 @@ erDiagram
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
+- **`scheme_changes`** records each change made through the API: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added. It is not linked to `schemes`, so a record outlives its scheme. The email addresses are personal data: how long they are kept is to be decided in [FF-235](https://gov-uk.atlassian.net/browse/FF-235), before any key can change schemes on Heroku.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
-The tables are created by the four Flyway files in `src/main/resources/db/migration`. They are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
+The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
 
 ### Why the SQL builds the JSON
 
@@ -99,7 +111,7 @@ The tables are created by the four Flyway files in `src/main/resources/db/migrat
 - It is the TypeScript API's query, unchanged, so the two publish the same thing and can be compared.
 - Reading a scheme through database mapping classes (JPA) would take a query for the scheme, one for its details and one for each of seven lists. The SQL takes one.
 
-Database mapping classes will come with the first endpoints that change data, and will be used for changing data only.
+Saving is different. `SchemeEntity` maps a scheme to its tables, and Hibernate works out the SQL that saves it. It is never used for reading.
 
 ## Who can call it
 
@@ -107,7 +119,7 @@ Every request needs a token, apart from a short list of open paths: the health c
 
 A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with private keys. The API holds only the public keys, one for each holder of a private key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
 
-Each endpoint says which role it needs. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well. No endpoint needs it yet. A test fails the build if an endpoint has no role and is not on a short named list.
+Each endpoint says which role it needs. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well. A test fails the build if an endpoint has no role and is not on a short named list.
 
 The roles are written into a token by whoever signs it, and each developer who calls the API has a key. So the write role counts only in a token signed with a key that is allowed to carry it. Those keys are listed by fingerprint in the `TOKEN_WRITE_KEYS` setting, and on Heroku the only one is the key that signs the staff website's token. `config/WriteKeyValidator` makes the check, and logs each token it refuses. With no key on the list, no token can change a scheme. This is decision 10 of [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052). It goes when tokens come from a managed service on AWS, which decides which client has which role.
 
@@ -117,6 +129,7 @@ The roles are written into a token by whoever signs it, and each developer who c
 | A token that is expired, signed with another key, or for another service | 401, "Token not recognised" |
 | A token with the write role, signed with a key that is not allowed to carry it | 401, "Token not recognised" |
 | A valid token without the role | 403, "Not allowed" |
+| A token with the write role that does not say which client it is for, or has no identifier | 401, "Token not recognised", because a change could not be recorded against it |
 | A valid token with the role | The endpoint runs |
 
 This is a stop-gap. When the API moves to AWS, tokens will come from a managed service. Two things change then: how a token is checked, and how its contents become roles. The endpoints and their roles stay the same.
@@ -132,6 +145,7 @@ This is a stop-gap. When the API moves to AWS, tokens will come from a managed s
 Every error is JSON in the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format, with a `title`, a `status` and sometimes a `detail`.
 
 - **An error in the request** is a subclass of `ApiException`. That class is sealed: it lists every such error, and the build fails if one is added without `ApiExceptionHandler` saying which response it gets.
+- **A scheme that breaks the rules** gets one response with a list of `errors`. Each has a pointer to the value that is wrong, a code that does not change and a description.
 - **An error Spring raises itself**, such as a method the API does not have, keeps its proper status.
 - **Anything else** is a failure of the API. It is logged, and the client gets status 500 with no detail.
 
@@ -186,7 +200,7 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- Endpoints that change data, and the database mapping classes they need.
+- Changing and closing a scheme, its history and where it came from, and sending several changes together (FF-234 to FF-237).
 - The import of the One Platform schema workbook.
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

@@ -38,6 +38,13 @@ spring:
       maximum-pool-size: ${DATABASE_POOL_SIZE:5}
       connection-timeout: 5000
 
+  # Database mapping classes are used for changing schemes only. The database is changed only by the migrations,
+  # never from the classes, and a request holds a database connection only while a service is working.
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+
   # Migrations run in the release step, not when the API starts. See application-release.yml.
   flyway:
     enabled: false

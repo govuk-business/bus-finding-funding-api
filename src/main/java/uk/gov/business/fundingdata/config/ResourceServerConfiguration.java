@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.security.interfaces.RSAPublicKey;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -37,6 +39,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.Problem;
 
 /**
@@ -51,6 +54,9 @@ public class ResourceServerConfiguration {
     /** The paths that need no token: the health check, build details, the specification and its documentation. */
     public static final List<String> OPEN_PATHS = List.of(
             "/", "/robots.txt", "/health/**", "/info", "/openapi.json", "/openapi.json/**", "/docs", "/swagger-ui/**");
+
+    // The methods that only read.
+    private static final Set<String> READING = Set.of("GET", "HEAD", "OPTIONS");
 
     /** How our tokens are signed. A token signed any other way is refused. */
     static final JWSAlgorithm TOKEN_ALGORITHM = JWSAlgorithm.RS256;
@@ -76,10 +82,16 @@ public class ResourceServerConfiguration {
                 // cookie. If that ever changes, look at this again.
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(requests -> requests.requestMatchers(OPEN_PATHS.toArray(String[]::new))
-                        .permitAll()
-                        .anyRequest()
-                        .authenticated())
+                // Anything but a read needs the write role, whatever the endpoint says. Checking it here as well
+                // means a request is refused before its body is read. It comes first, so that an open path is
+                // open only for reading.
+                .authorizeHttpRequests(
+                        requests -> requests.requestMatchers(request -> !READING.contains(request.getMethod()))
+                                .hasRole(Roles.WRITE)
+                                .requestMatchers(OPEN_PATHS.toArray(String[]::new))
+                                .permitAll()
+                                .anyRequest()
+                                .authenticated())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(tokenRolesConverter))
                         .authenticationEntryPoint(this::unauthorised)
                         .accessDeniedHandler(this::forbidden))
@@ -121,8 +133,22 @@ public class ResourceServerConfiguration {
                 new JwtIssuerValidator(properties.issuer()),
                 claimValidator("A token must have an expiry time", jwt -> jwt.getExpiresAt() != null),
                 claimValidator("The token is not for this API", jwt -> isFor(jwt, properties.audience())),
+                claimValidator(
+                        "A token with the write role must say who it is for and have an identifier",
+                        ResourceServerConfiguration::canBeRecorded),
                 new WriteKeyValidator(publicKeys, properties.writeKeyFingerprints()))));
         return decoder;
+    }
+
+    // Each change is recorded with the client and the token that made it, so a token that can make one must
+    // have both.
+    private static boolean canBeRecorded(Jwt jwt) {
+        return !TokenRolesConverter.roles(jwt).contains(Roles.WRITE)
+                || (hasText(jwt.getSubject()) && hasText(jwt.getId()));
+    }
+
+    private static boolean hasText(@Nullable String value) {
+        return value != null && !value.isBlank();
     }
 
     private static boolean isFor(Jwt jwt, String audience) {

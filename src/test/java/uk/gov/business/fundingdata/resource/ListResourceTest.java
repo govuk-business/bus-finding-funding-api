@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.ListValue;
 import uk.gov.business.fundingdata.integration.IntegrationTestBase;
 import uk.gov.business.fundingdata.jpa.repository.ListTable;
@@ -75,11 +76,11 @@ class ListResourceTest extends IntegrationTestBase {
             }
 
             @Test
-            void onlyReadingIsAllowed() {
+            void onlyReadingIsAllowedWhateverTheRole() {
                 var response = webTestClient
                         .post()
                         .uri("/v1/lists")
-                        .headers(setAuthorisation())
+                        .headers(setAuthorisation(Roles.WRITE))
                         .bodyValue("{}")
                         .exchange();
 

@@ -12,10 +12,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.MediaType;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.config.RequestLogFilter;
+import uk.gov.business.fundingdata.constants.Roles;
 
 @DisplayName("The request log")
 @ExtendWith(OutputCaptureExtension.class)
@@ -100,6 +102,44 @@ class RequestLogTest extends IntegrationTestBase {
         JsonNode line = requestLine(output, "wrong-role");
         assertThat(line.at("/http/response/status_code").asInt()).isEqualTo(403);
         assertThat(line.at("/user/name").asString()).isEqualTo("find-funding");
+    }
+
+    // The person's email address is personal data. It is kept with the change, and nowhere else.
+    @Test
+    void neitherThePersonNorTheSchemeThatWasSentIsLogged(CapturedOutput output) {
+        String scheme = """
+                {"id": "logged-grant", "type": "grant", "name": "Sent-name", "provider": "Example",
+                 "summary": "Example", "url": "https://www.example.com", "status": "%s", "checkedOn": "2026-12-01",
+                 "eligibility": ["Example"]}""";
+        // Added, refused because it is already there, refused for a mistake, and refused as it is not JSON
+        addScheme("add-logged", "sent.person@dsit.gov.uk", scheme.formatted("open"), 201);
+        addScheme("exists-logged", "sent.person@dsit.gov.uk", scheme.formatted("open"), 409);
+        addScheme("wrong-logged", "sent.person@dsit.gov.uk", scheme.formatted("sent-status"), 400);
+        addScheme("broken-logged", "sent.person@dsit.gov.uk", "{\"name\": \"Sent-name\", sent-broken", 400);
+        // Refused because the person is not an email address
+        addScheme("person-logged", "sent.person at dsit", scheme.formatted("open"), 400);
+
+        // Each line is written just after its response is sent, so wait for them all
+        for (var id : List.of("add-logged", "exists-logged", "wrong-logged", "broken-logged", "person-logged")) {
+            requestLine(output, id);
+        }
+        assertThat(output.getAll())
+                .doesNotContainIgnoringCase("sent.person")
+                .doesNotContain("Sent-name", "sent-status", "sent-broken");
+    }
+
+    private void addScheme(String requestId, String person, String body, int status) {
+        webTestClient
+                .post()
+                .uri("/v1/schemes")
+                .headers(setAuthorisation(Roles.WRITE))
+                .header("X-Changed-By", person)
+                .header("X-Request-Id", requestId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(body)
+                .exchange()
+                .expectStatus()
+                .isEqualTo(status);
     }
 
     @Test
