@@ -128,7 +128,10 @@ The client is calling an address that starts with `http://`. It must use `https:
 
 It stops as it starts, with a message that names the setting, if `TOKEN_PUBLIC_KEY` is missing, is not a public key or has other text in it, or if `DATABASE_URL` cannot be read. The message never repeats the database password.
 
-It also stops if `TOKEN_WRITE_KEYS` has anything that is not a fingerprint, or the fingerprint of a key the API does not have. `scripts/public-keys.sh list` says which, and `scripts/public-keys.sh stop-write <fingerprint>` takes it out.
+It also stops if `TOKEN_WRITE_KEYS` has anything that is not a fingerprint, or the fingerprint of a key the API does not have. `scripts/public-keys.sh list` says which of these it is:
+
+- For the fingerprint of a key the API does not have, `scripts/public-keys.sh stop-write <fingerprint>` takes it out.
+- For anything else, including a setting with only commas in it, empty the setting with `heroku config:unset TOKEN_WRITE_KEYS -a govuk-business-funding-data`. Then run `scripts/public-keys.sh allow-write <fingerprint>` for each key that should carry the write role. The script never shows a value that is not a fingerprint, in case it is secret. If it was a token or a key, treat it as leaked and replace it.
 
 Heroku stops the API if it has not started listening within 60 seconds. Migrations run in the release step, not as the API starts, so they do not count towards that limit.
 
