@@ -8,6 +8,8 @@
 # correct its endpoint here and take its marks off. When every story is built, delete this file.
 ---
 openapi: 3.1.0
+# Without this line the stand-in does not refuse a property that is not described.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: Funding data API
   description: |-
@@ -15,7 +17,7 @@ info:
 
     You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add and change them. Only the Funding admin holds a token with that role. The client that asked for a response can cache a scheme it has read for 5 minutes. Responses to requests that change data are not cached.
 
-    New optional fields may be added to version 1 without notice, so ignore any field you do not recognise. Changes that would break existing clients will be made in a new version.
+    New optional fields may be added to version 1 without notice. When you read a scheme, ignore any field you do not recognise. When you change one, send those fields back as you read them: the API accepts every field it publishes, and refuses only a field that it does not know itself. A service that builds schemes from another source, such as a workbook, is updated before a new field is given a value. Changes that would break existing clients will be made in a new version.
 
     **This file is an outline (FF-231).** The parts marked `x-status: planned` are not built yet, and `x-story` names the story that builds each one. Until they are built, run a stand-in from this file. They follow application ADR-008.
   version: outline for FF-231
@@ -393,7 +395,7 @@ paths:
       description: |-
         Replaces a scheme with the one sent. Requires role `FUNDING_DATA__RW`.
 
-        Send the whole scheme, not only what has changed. A property that is left out has no value afterwards. Send back every property you read, including any you do not recognise: otherwise a property added to the published format later would be removed.
+        Send the whole scheme, not only what has changed. A published property that is left out has no value afterwards. So start from the scheme as you read it, change what needs changing, and send everything back, including any property you do not recognise. The API knows every property it publishes, so it accepts them all.
 
         To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent`, set `statusCheckedOn`, and set `replacedBy` if another scheme takes over. A scheme is never deleted, so `DELETE` is refused with 405.
 
@@ -403,7 +405,7 @@ paths:
 
         - `id` must be the ID in the address.
         - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set. (Suggested; to confirm in FF-234.)
-        - `origin` can be left out. If it is sent, it must be the scheme's origin, which never changes.
+        - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
         - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
 
         If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change.
@@ -884,11 +886,11 @@ paths:
 
         Send the set first with `mode` set to `check-only`. That runs every check and says what would be added, changed, closed and left the same, and which schemes of the workbook are not in the set. Nothing is saved. Show that to the person, and when they confirm, send the same set with `mode` set to `save`, giving each scheme the `version` that the check reported. The check reports no version for a new scheme, so send none.
 
-        - Each item is a whole scheme, checked by the same rules as adding and changing one. A scheme whose ID is not used yet is added, with the set's origin. A scheme whose ID is used is changed, and must already have the set's origin: a set cannot touch a scheme from another source.
+        - Each item is a whole scheme, checked by the same rules as adding and changing one, but without `origin`, because the set has it. As for `PUT`, a published property that is left out has no value afterwards, so update the service that reads the workbook before a new property is given a value. A scheme whose ID is not used yet is added, with the set's origin. A scheme whose ID is used is changed, and must already have the set's origin: a set cannot touch a scheme from another source.
         - `replacedBy` can name a scheme that exists or one that is being added in the same set, in any order.
         - Closing a scheme is a change of its status, as for `PUT`. A scheme of the workbook that is not in the set is left alone, and is listed in `notInSet` so that the person can decide whether to close it.
         - When checking, `version` is ignored: the check always compares with what is held now.
-        - When saving, `version` says what the person was shown. A scheme with a `version` must still be at that version. A scheme without one must still be new. If either is no longer so, nothing is saved and the response is 412, naming every such scheme with the code `out-of-date` or `already-exists`. Check the set again and show the person the new result. Versions are compared before the rules are checked. A `version` sent for a scheme that does not exist is a mistake in the request, because schemes are never deleted, and gets 400 with the code `not-found`.
+        - When saving, `version` says what the person was shown. A scheme with a `version` must still be at that version. A scheme with none, or `null`, must still be new. If either is no longer so, nothing is saved and the response is 412, naming every such scheme with the code `out-of-date` or `already-exists`. Check the set again and show the person the new result. Versions are compared before the rules are checked. A `version` sent for a scheme that does not exist is a mistake in the request, because schemes are never deleted, and gets 400 with the code `not-found`.
         - A set holds at least 1 and at most 1,000 schemes, and each ID once.
         - Every problem with every scheme is reported in one response. Each error has the scheme's ID and a pointer into the request.
         - Each scheme added, changed or closed gets a row in its history, and the rows from one set share its `changeSetId`. A scheme that is the same as the one held gets none.
@@ -1514,7 +1516,6 @@ components:
       type: object
       x-status: planned
       description: Loaded from a workbook through the Funding admin.
-      additionalProperties: false
       required:
       - kind
       - reference
@@ -1533,7 +1534,6 @@ components:
       type: object
       x-status: planned
       description: Read from a funding page by the validator, and approved by a person.
-      additionalProperties: false
       required:
       - kind
       - reference
@@ -1552,7 +1552,6 @@ components:
       type: object
       x-status: planned
       description: Typed into the Funding admin.
-      additionalProperties: false
       required:
       - kind
       properties:
@@ -1560,17 +1559,49 @@ components:
           type: string
           enum:
           - entered-by-hand
+    SentScheme:
+      x-status: planned
+      description: The published format, as it is sent. Unlike a scheme that is read, its `areas` and `amount` can have no property that is not described here.
+      allOf:
+      - "$ref": "#/components/schemas/Scheme"
+      - type: object
+        properties:
+          areas:
+            oneOf:
+            - "$ref": "#/components/schemas/Areas"
+              unevaluatedProperties: false
+            - type: 'null'
+          amount:
+            oneOf:
+            - unevaluatedProperties: false
+              allOf:
+              - "$ref": "#/components/schemas/Amount"
+              - type: object
+                properties:
+                  min:
+                    type:
+                    - integer
+                    - 'null'
+                    maximum: 2147483647
+                  max:
+                    type:
+                    - integer
+                    - 'null'
+                    maximum: 2147483647
+            - type: 'null'
     NewScheme:
       x-status: planned
       description: A scheme to add. The published format, with what the API holds but does not publish.
+      unevaluatedProperties: false
       allOf:
-      - "$ref": "#/components/schemas/Scheme"
+      - "$ref": "#/components/schemas/SentScheme"
       - type: object
         required:
         - origin
         properties:
           origin:
             "$ref": "#/components/schemas/Origin"
+            unevaluatedProperties: false
           sourceType:
             type:
             - string
@@ -1585,14 +1616,16 @@ components:
             description: Who last checked the details with the provider. Held but not published.
     ChangedScheme:
       x-status: planned
-      description: A scheme to change. The published format, with what the API holds but does not publish. `origin` can be left out.
+      description: A scheme to change. The published format, with what the API holds but does not publish. `origin` can be left out or `null`, and is then kept as it is.
+      unevaluatedProperties: false
       allOf:
-      - "$ref": "#/components/schemas/Scheme"
+      - "$ref": "#/components/schemas/SentScheme"
       - type: object
         properties:
           origin:
             oneOf:
             - "$ref": "#/components/schemas/Origin"
+              unevaluatedProperties: false
             - type: 'null'
           sourceType:
             type:
@@ -1609,8 +1642,9 @@ components:
     SchemeInSet:
       x-status: planned
       description: A scheme in a set of changes. It has no `origin`, because the set has one.
+      unevaluatedProperties: false
       allOf:
-      - "$ref": "#/components/schemas/Scheme"
+      - "$ref": "#/components/schemas/SentScheme"
       - type: object
         properties:
           sourceType:
@@ -1811,6 +1845,7 @@ components:
           description: 'check-only: run every check and report, but save nothing. save: save the whole set, or nothing.'
         origin:
           "$ref": "#/components/schemas/WorkbookOrigin"
+          unevaluatedProperties: false
         changes:
           type: array
           minItems: 1
@@ -1831,7 +1866,7 @@ components:
           - integer
           - 'null'
           minimum: 1
-          description: The version of the scheme that the check reported. When saving, leaving it out says that the scheme was new when the set was checked. Ignored when checking.
+          description: The version of the scheme that the check reported. When saving, leaving it out, or sending `null`, says that the scheme was new when the set was checked. Ignored when checking.
     ChangeSetResult:
       type: object
       x-status: planned
