@@ -89,8 +89,9 @@ read_current_keys() {
 }
 
 # Reads the fingerprints in the app's TOKEN_WRITE_KEYS into write_keys, one
-# to a line. They can have commas or any kind of space between them in the
-# setting, as the API allows.
+# to a line. They can have commas, spaces, tabs or line breaks between them
+# in the setting, as the API allows. Any other kind of space is taken as a
+# value that is not a fingerprint, as the API takes it.
 read_write_keys() {
   local setting
   setting="$(heroku config:get TOKEN_WRITE_KEYS -a "$app")"
@@ -274,7 +275,10 @@ case "${1:-}" in
     is_fingerprint "$wanted" || fail "That is not a fingerprint. Run: scripts/public-keys.sh list"
     read_current_keys
     read_write_keys
-    can_write "$wanted" || fail "$wanted is not on TOKEN_WRITE_KEYS on $app, so nothing has been changed. Run: scripts/public-keys.sh list"
+    if ! can_write "$wanted"; then
+      ! holds_something_else || echo "$SOMETHING_ELSE" >&2
+      fail "$wanted is not on TOKEN_WRITE_KEYS on $app, so nothing has been changed. Run: scripts/public-keys.sh list"
+    fi
     write_keys="$(printf '%s\n' "$write_keys" | grep -vxF -- "$wanted" || true)"
     save_write_keys
     echo "A token signed with the key $wanted can no longer change schemes on $app. Heroku restarts the API to pick this up. The keys are now:"
