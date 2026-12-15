@@ -5,13 +5,13 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
 
 /**
  * One version of a scheme, and the change that made it.
  *
- * <p>The scheme is JSON and not a {@link Scheme}, so that it is shown exactly as it was published, even if the
+ * <p>The scheme is a map of its properties and not a {@link Scheme}, so that it is shown exactly as it was published, even if the
  * published format has changed since.
  */
 @Schema(description = "One version of a scheme, and the change that made it")
@@ -46,5 +46,11 @@ public record SchemeVersion(
 
         @Schema(description = "Who last checked the details with the provider, after this change.") @Nullable String checkedBy,
 
-        @Schema(implementation = Scheme.class, requiredMode = REQUIRED)
-        JsonNode scheme) {}
+        @Schema(
+                implementation = Object.class,
+                types = "object",
+                description = "The scheme as it was published after this change. It has the format of `Scheme` at that "
+                        + "time, which may not be the format now.",
+                additionalProperties = Schema.AdditionalPropertiesValue.TRUE,
+                requiredMode = REQUIRED)
+        Map<String, @Nullable Object> scheme) {}

@@ -4,6 +4,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.dto.SchemeVersion;
 
@@ -20,11 +22,13 @@ public class SchemeHistoryRepository {
             order by id desc""";
 
     private final JdbcClient jdbcClient;
-    private final JsonMapper jsonMapper;
+    private final ObjectReader schemeReader;
 
     public SchemeHistoryRepository(JdbcClient jdbcClient, JsonMapper jsonMapper) {
         this.jdbcClient = jdbcClient;
-        this.jsonMapper = jsonMapper;
+        // Numbers are kept exactly as they were written.
+        this.schemeReader =
+                jsonMapper.readerForMapOf(Object.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
     /** Every version of a scheme, newest first. Empty if no change to it has been recorded. */
@@ -41,7 +45,7 @@ public class SchemeHistoryRepository {
                         rs.getString("person"),
                         rs.getString("source_type"),
                         rs.getString("checked_by"),
-                        jsonMapper.readTree(rs.getString("scheme"))))
+                        schemeReader.readValue(rs.getString("scheme"))))
                 .list();
     }
 }

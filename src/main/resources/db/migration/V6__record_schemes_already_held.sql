@@ -11,6 +11,10 @@ language sql
 -- The copy clears the search path before it calls this.
 set search_path from current
 as $$
+  -- One call at a time, so that two cannot record the same version. It also waits for a scheme that is being
+  -- added, and the next statement then sees it. Schemes can still be read.
+  lock table schemes in exclusive mode;
+
   with held as (
     select
       s.id,

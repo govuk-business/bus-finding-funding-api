@@ -1780,7 +1780,9 @@ components:
           - 'null'
           description: Who last checked the details with the provider, after this change.
         scheme:
-          "$ref": "#/components/schemas/Scheme"
+          type: object
+          additionalProperties: true
+          description: The scheme as it was published after this change. It has the format of `Scheme` at that time, which may not be the format now.
     SchemeOrigins:
       type: object
       x-status: planned

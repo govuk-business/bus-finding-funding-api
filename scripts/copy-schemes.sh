@@ -58,7 +58,8 @@ fi
 # One transaction, so the target is never left half copied.
 {
   echo "begin;"
-  # Nothing else can change a scheme until the copy is done. Schemes can still be read.
+  # Nothing else can change a scheme until the copy is done. Schemes can still be read. The function below
+  # takes the same lock, but too late to stop a scheme being added while the copy deletes and loads.
   echo "lock table public.schemes in exclusive mode;"
   echo "delete from schemes;"
   cat "$dump"

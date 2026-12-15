@@ -188,8 +188,12 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .describedAs(name)
                     .containsExactlyInAnyOrder("string", "null");
         }
-        assertThat(schemas.at("/SchemeVersion/properties/scheme/$ref").asString())
-                .isEqualTo("#/components/schemas/Scheme");
+        // Not described as a Scheme, because an old version has the format of its time
+        var scheme = schemas.at("/SchemeVersion/properties/scheme");
+        assertThat(scheme.path("type").asString()).as(scheme.toString()).isEqualTo("object");
+        assertThat(schemas.has("JsonNode")).isFalse();
+        assertThat(scheme.path("additionalProperties").asBoolean()).isTrue();
+        assertThat(scheme.has("$ref")).isFalse();
     }
 
     // Only what is sent is closed. What is read stays open, because properties may be added to it.

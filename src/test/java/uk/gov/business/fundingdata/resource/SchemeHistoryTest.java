@@ -10,6 +10,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +27,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.constants.Roles;
@@ -56,6 +60,9 @@ class SchemeHistoryTest extends IntegrationTestBase {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @Nested
     @DisplayName("is secured")
@@ -169,7 +176,7 @@ class SchemeHistoryTest extends IntegrationTestBase {
         @Test
         void versionIsGivenAsItWasRecordedEvenIfTheFormatHasChangedSince() {
             var old = """
-                    {"id":"old-scheme","aPropertyOfThePast":"x","amount":{"max":1.50}}""";
+                    {"id":"old-scheme","aPropertyOfThePast":"x","another":null,"amount":{"max":1.50}}""";
             jdbcClient
                     .sql(
                             "insert into scheme_changes (scheme_id, change, scheme) values ('old-scheme', 'loaded', cast(:scheme as json))")
@@ -177,7 +184,13 @@ class SchemeHistoryTest extends IntegrationTestBase {
                     .update();
 
             // The scheme is no longer held, and its history still is
-            assertThat(history("old-scheme").at("/versions/0/scheme")).isEqualTo(jsonMapper.readTree(old));
+            assertThat(getHistory("old-scheme")
+                            .expectStatus()
+                            .isOk()
+                            .expectBody(String.class)
+                            .returnResult()
+                            .getResponseBody())
+                    .contains("\"scheme\":" + old);
         }
 
         @Test
@@ -250,6 +263,20 @@ class SchemeHistoryTest extends IntegrationTestBase {
                 assertThat(recordLoaded()).as(change).isEqualTo(1);
             }
             assertThat(history(id).get("count").asInt()).isEqualTo(5);
+        }
+
+        @Test
+        void onceWhenTwoRecordAtTheSameTime() throws Exception {
+            var second = transactionTemplate.execute(_ -> {
+                assertThat(recordLoaded()).isEqualTo(schemeIds().size());
+                var other = CompletableFuture.supplyAsync(SchemeHistoryTest.this::recordLoaded);
+                // The second is held up until the first is saved
+                awaitBlocked(other);
+                return other;
+            });
+
+            assertThat(second.get(10, TimeUnit.SECONDS)).isZero();
+            assertThat(history(schemeIds().getFirst()).get("count").asInt()).isEqualTo(1);
         }
 
         // In a database of its own, taken to the version before, as Heroku's is when this is deployed.
@@ -347,6 +374,20 @@ class SchemeHistoryTest extends IntegrationTestBase {
                                         .formatted(list.getKey(), list.getValue()))
                         .update();
             }
+        }
+    }
+
+    // Waits until the database holds the call up. Without the lock it would finish instead.
+    private void awaitBlocked(CompletableFuture<?> call) {
+        long giveUp = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jdbcClient
+                        .sql("select count(*) from pg_locks where not granted")
+                        .query(Long.class)
+                        .single()
+                == 0) {
+            assertThat(call).as("the second call, which should be held up").isNotDone();
+            assertThat(System.nanoTime()).as("time waited").isLessThan(giveUp);
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
         }
     }
 

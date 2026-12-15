@@ -3,6 +3,7 @@ package uk.gov.business.fundingdata.service;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.constants.FundingType;
@@ -59,7 +60,11 @@ public class SchemeService {
     /**
      * Every version of a scheme. A scheme that is no longer held, because a copy from the old API removed it,
      * still has its history.
+     *
+     * <p>Both queries see the database as it was at one moment. Otherwise a scheme added between them would seem to
+     * have no history.
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SchemeHistory getHistory(String id) {
         List<SchemeVersion> versions = historyRepository.findVersions(id);
         if (versions.isEmpty() && !schemeRepository.exists(id)) {
