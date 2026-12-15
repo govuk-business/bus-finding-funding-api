@@ -59,13 +59,30 @@ To be written: where the team records each token's expiry date, and who is remin
 
 ### The keys the API accepts
 
-The API accepts a token signed with any of these keys. `scripts/public-keys.sh list` shows the fingerprints of the keys it has now. Each should be on this list, and each on this list should be there.
+The API accepts a token signed with any of these keys. `scripts/public-keys.sh list` shows the fingerprints of the keys it has now, and marks those that can carry the write role. Each should be on this list, and each on this list should be there.
 
-| Fingerprint | Whose | Private key kept |
-| ----------- | ----- | ---------------- |
-| `79a101b86598d7d0` | The **Issue a token** workflow | As the `TOKEN_PRIVATE_KEY` secret of the `tokens` environment in GitHub |
+| Fingerprint | Whose | Private key kept | Can carry the write role |
+| ----------- | ----- | ---------------- | ------------------------ |
+| `79a101b86598d7d0` | The **Issue a token** workflow, for clients that read | As the `TOKEN_PRIVATE_KEY` secret of the `tokens` environment in GitHub | No |
+
+There is no key for the staff website yet. When there is, it is the only one that can carry the write role, and its private key is the `TOKEN_WRITE_PRIVATE_KEY` secret of the `write-tokens` environment. The [README](../README.md#setting-up-the-write-key) has the steps.
 
 To add a developer's key, see [Call the API on Heroku from the command line](../README.md#call-the-api-on-heroku-from-the-command-line).
+
+### The keys that can carry the write role
+
+A token with the role that changes schemes is accepted only from a key that `scripts/public-keys.sh list` marks "can carry the write role". The fingerprints are in the API's `TOKEN_WRITE_KEYS` setting. The [README](../README.md#the-write-role) explains why.
+
+- Only the staff website's key belongs there. Never add a developer's key, your own included.
+- With no key marked, no token can change a scheme.
+
+To stop every change to schemes at once, for example if the staff website's token may have been seen by someone who should not have it:
+
+```sh
+scripts/public-keys.sh stop-write <fingerprint>
+```
+
+The staff website's token is then refused, for reading as well, until it has a token from a new key. Find funding is not affected. To let a key carry the role, after adding the key: `scripts/public-keys.sh allow-write <fingerprint>`.
 
 ### Remove a key
 
@@ -75,7 +92,7 @@ Do this at once when someone leaves the team, or when a private key may have bee
 scripts/public-keys.sh remove <fingerprint>
 ```
 
-Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. Take the key off the list above.
+Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. If the key could carry the write role, the script takes it off that list first. Take the key off the list above.
 
 If it was the workflow's key, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
 
@@ -101,6 +118,7 @@ Then revert the change on `main`, or the next deploy brings it back.
 | ------------- | --- |
 | Has the client's token expired? | The summary of the workflow run that issued it gives the date |
 | Does the API still have the key the token was signed with? | `scripts/public-keys.sh list`, compared with [the keys the API accepts](#the-keys-the-api-accepts). Public keys are safe to show |
+| Does the token carry the write role, from a key that cannot carry it? | The API logs a warning for each one, with the key's fingerprint: `heroku logs -n 1500 -a govuk-business-funding-data \| grep 'write role'`. If the fingerprint is a developer's, ask them what they were doing |
 
 ### Requests get status 403, "HTTPS required"
 
@@ -109,6 +127,8 @@ The client is calling an address that starts with `http://`. It must use `https:
 ### The API does not start
 
 It stops as it starts, with a message that names the setting, if `TOKEN_PUBLIC_KEY` is missing, is not a public key or has other text in it, or if `DATABASE_URL` cannot be read. The message never repeats the database password.
+
+It also stops if `TOKEN_WRITE_KEYS` has anything that is not a fingerprint, or the fingerprint of a key the API does not have. `scripts/public-keys.sh list` says which, and `scripts/public-keys.sh stop-write <fingerprint>` takes it out.
 
 Heroku stops the API if it has not started listening within 60 seconds. Migrations run in the release step, not as the API starts, so they do not count towards that limit.
 

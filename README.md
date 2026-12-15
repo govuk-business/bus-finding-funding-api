@@ -29,6 +29,7 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
+- No endpoint changes schemes yet. The role for those that will, `FUNDING_DATA__RW`, is already here, and a token with it can also read. See [The write role](#the-write-role).
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
 - The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either.
@@ -71,6 +72,19 @@ The API refuses a token, with status 401, unless it:
 
 A valid token without the role an endpoint needs gets status 403.
 
+### The write role
+
+There are two roles. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well.
+
+The role is written into a token by whoever signs it, and every developer who calls the API has a key that can sign one. So the API accepts the write role only from a key that is allowed to carry it:
+
+- `TOKEN_WRITE_KEYS` lists those keys, by fingerprint. With none on the list, no token can change a scheme.
+- A token that carries the write role and is signed with any other key is refused altogether, with status 401, "Token not recognised". The API logs the attempt, with the key's fingerprint, the client and the token's identifier.
+- On Heroku the only key on the list is the one that signs the staff website's token. No developer's key is ever added. A developer's key can still read.
+- There is no setting that turns this off. To change schemes on your own laptop, put your local key on the list: see [Run it locally](#run-it-locally).
+
+The reasons are in [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052), decision 10.
+
 ### Make a key pair
 
 Once for each place the API runs:
@@ -105,7 +119,9 @@ The workflow signs a token and checks the API accepts it. It then changes two of
 
 The first time the workflow is run for Find funding, it moves Find funding from the TypeScript API to this one. Copy the schemes into this API's database first (see [Funding data](#funding-data)), or Find funding will show no schemes. To move Find funding back, set its `FUNDING_API_URL` and `FUNDING_API_TOKEN` to the TypeScript API's address and token in one change: `heroku config:set FUNDING_API_URL=... FUNDING_API_TOKEN=... -a govuk-business-finding-funding`.
 
-A client must be on the list in `scripts/install-token.sh`, with its Heroku app and the names of its two settings, before it can be given a token. That list is changed by pull request.
+A client must be on the list in `scripts/install-token.sh`, with its Heroku app, the names of its two settings and its role, before it can be given a token. That list is changed by pull request.
+
+The staff website (`funding-admin`) is the one client given [the write role](#the-write-role). Its token is issued by a second job of the same workflow, signed with a key of its own. That key is a secret of a second environment, `write-tokens`, so a second person must approve each run that uses it, and can see from the environment's name what they are approving.
 
 #### Setting it up
 
@@ -126,6 +142,27 @@ This only needs doing once, by someone with admin access to this repository and 
    This replaces every key the API has, which is right only the first time. After that, use `scripts/public-keys.sh` (see [Call the API on Heroku from the command line](#call-the-api-on-heroku-from-the-command-line)).
 
 GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there.
+
+#### Setting up the write key
+
+This is done once, when the staff website is ready for its token, by someone with admin access to this repository and access to the Heroku apps.
+
+1. In this repository, go to **Settings > Environments** and create an environment called `write-tokens`. Limit it to the `main` branch. Add the team as required reviewers and turn on **Prevent self-review**, so that each token needs a second person.
+2. Give it the same `FUNDING_API_URL` variable and `HEROKU_API_KEY` secret as the `tokens` environment. The Heroku key must be able to change the staff website's settings.
+3. Add an environment variable called `FUNDING_ADMIN_APP`: the name of the staff website's Heroku app.
+4. Make the key pair, store the private key as a secret, give the API the public key, let that key carry the write role, then delete your copy:
+
+   ```sh
+   scripts/create-key.sh ~/funding-api-write-key
+   gh secret set TOKEN_WRITE_PRIVATE_KEY --env write-tokens --repo govuk-business/bus-finding-funding-api < ~/funding-api-write-key/token-private.pem
+   scripts/public-keys.sh add ~/funding-api-write-key/token-public.pem
+   scripts/public-keys.sh allow-write <the fingerprint create-key.sh printed>
+   rm -r ~/funding-api-write-key
+   ```
+
+5. Add the key to the [list in the runbook](docs/runbook.md#the-keys-the-api-accepts), by pull request.
+
+Until step 4 is done, no token can change a scheme on Heroku.
 
 To change the workflow's key pair, make a new pair and store its private key as in step 4, but add the public key with `scripts/public-keys.sh add`, not `heroku config:set`. Then issue each client a new token, and remove the old public key with `scripts/public-keys.sh remove`. Clients keep working throughout, because the API accepts both keys until the old one is removed. The fingerprint of each key is in the [runbook](docs/runbook.md#the-keys-the-api-accepts).
 
@@ -159,6 +196,8 @@ A developer who wants to call the API on Heroku has their own key pair. The priv
 
 Keep your tokens to a day. A token cannot be withdrawn, other than by removing the public key that checks it.
 
+Your key can read. It cannot change schemes: a token that carries [the write role](#the-write-role) is refused from every key but the staff website's.
+
 When you leave the team, or if your laptop or private key may have been seen by someone else, remove your key at once, and take it off the list in the runbook:
 
 ```sh
@@ -175,6 +214,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | Environment variable | Purpose |
 | -------------------- | ------- |
 | `TOKEN_PUBLIC_KEY` | The public keys tokens are checked with: the contents of one or more `token-public.pem` files, one after another. A token signed with any of them is accepted. The API does not start without one, or if anything in the setting is not a public key, so it is never left open or short of a key by mistake. On Heroku, change it with `scripts/public-keys.sh` |
+| `TOKEN_WRITE_KEYS` | The fingerprints of the public keys that can carry [the write role](#the-write-role), with commas or spaces between them. Unset, no token can change a scheme. Each must be the fingerprint of a key in `TOKEN_PUBLIC_KEY`, as `scripts/public-keys.sh list` shows it, or the API does not start. On Heroku, change it with `scripts/public-keys.sh allow-write` and `stop-write` |
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-data-api` unless set, and `scripts/issue-token.sh` uses the same values |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
@@ -203,6 +243,14 @@ curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8080/
 ```
 
 `scripts/local-token.sh` makes a key pair the first time, issues a token that lasts a day, and saves it for the requests in the `http` folder, which IntelliJ's HTTP Client runs. See [http/README.md](http/README.md).
+
+A token made this way can read. For one that can also change schemes, start the API with your local key on its list of write keys, and ask for the write role:
+
+```sh
+export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"
+./gradlew bootRun --args='--spring.profiles.active=dev'
+scripts/local-token.sh --write
+```
 
 - `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so it can run alongside the TypeScript API's database. It keeps its data when it is stopped.
 - The `dev` profile runs the migrations when the API starts and connects to the local database without encryption.
@@ -321,6 +369,8 @@ For example:
 ```json
 {"@timestamp":"2026-12-10T15:03:12.364674Z","log":{"level":"INFO","logger":"uk.gov.business.fundingdata.config.RequestLogFilter"},"message":"GET /v1/schemes 200 in 50 ms","http":{"request":{"id":"abc-123","method":"GET"},"response":{"status_code":200}},"url":{"path":"/v1/schemes","query":"type=loan"},"event":{"duration":50127250},"user":{"name":"find-funding"},"token":{"id":"51ee0416f5d512096b980acead110ae9"}}
 ```
+
+It also logs a warning each time it refuses a token that carries [the write role](#the-write-role) from a key that is not allowed to carry it. The line has the request's identifier, the key's fingerprint in `labels.key_fingerprint`, and `user.name` and `token.id` as above.
 
 The API never logs a token, any other request header, or the caller's IP address, which is personal data. Where IP addresses are needed, for example to look into an attack, they come from the platform's own logs: Heroku's router now, and the load balancer on AWS. Health checks that pass are not logged, because a load balancer makes them every few seconds. `RequestLogTest` checks all of this.
 

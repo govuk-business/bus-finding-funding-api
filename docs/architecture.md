@@ -107,12 +107,15 @@ Every request needs a token, apart from a short list of open paths: the health c
 
 A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with private keys. The API holds only the public keys, one for each holder of a private key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
 
-Each endpoint says which role it needs. There is one role, `FUNDING_DATA__RO`, which allows reading. A test fails the build if an endpoint has no role and is not on a short named list.
+Each endpoint says which role it needs. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well. No endpoint needs it yet. A test fails the build if an endpoint has no role and is not on a short named list.
+
+The roles are written into a token by whoever signs it, and each developer who calls the API has a key. So the write role counts only in a token signed with a key that is allowed to carry it. Those keys are listed by fingerprint in the `TOKEN_WRITE_KEYS` setting, and on Heroku the only one is the key that signs the staff website's token. `config/WriteKeyValidator` makes the check, and logs each token it refuses. With no key on the list, no token can change a scheme. This is decision 10 of [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052). It goes when tokens come from a managed service on AWS, which decides which client has which role.
 
 | The request has | Status |
 | --------------- | ------ |
 | No token | 401, "Token required" |
 | A token that is expired, signed with another key, or for another service | 401, "Token not recognised" |
+| A token with the write role, signed with a key that is not allowed to carry it | 401, "Token not recognised" |
 | A valid token without the role | 403, "Not allowed" |
 | A valid token with the role | The endpoint runs |
 
