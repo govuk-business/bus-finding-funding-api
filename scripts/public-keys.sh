@@ -35,6 +35,10 @@
 
 set -euo pipefail
 
+# Text is read as plain bytes. Otherwise sed on macOS stops at a character it
+# cannot read, and a key could not be removed while one was in the setting.
+export LC_ALL=C
+
 app="${HEROKU_APP_NAME:-govuk-business-funding-data}"
 
 fail() {
@@ -85,20 +89,29 @@ read_current_keys() {
 }
 
 # Reads the fingerprints in the app's TOKEN_WRITE_KEYS into write_keys, one
-# to a line. They can have commas or spaces between them in the setting.
+# to a line. They can have commas, spaces, tabs or line breaks between them
+# in the setting, as the API allows. Any other kind of space is taken as a
+# value that is not a fingerprint, as the API takes it.
 read_write_keys() {
-  write_keys="$(heroku config:get TOKEN_WRITE_KEYS -a "$app" | LC_ALL=C tr ', \t' '\n\n\n' | lower_case | sed '/^$/d')"
+  local setting
+  setting="$(heroku config:get TOKEN_WRITE_KEYS -a "$app")"
+  write_keys="$(printf '%s\n' "$setting" | tr ', \t\r\v\f' '\n\n\n\n\n\n' | lower_case | sed '/^$/d')"
+  # Only commas, for example. The API does not take that to mean "none".
+  only_separators=false
+  if [ -z "$write_keys" ] && [[ "$setting" == *,* ]]; then
+    only_separators=true
+  fi
 }
 
 # The setting is read in lower case, as the API reads it, so a fingerprint
 # given to this script is compared in lower case too.
 lower_case() {
-  LC_ALL=C tr 'A-Z' 'a-z'
+  tr 'A-Z' 'a-z'
 }
 
 # Nothing can write when the list is empty, and an empty name is never on it.
 can_write() {
-  [ -n "$1" ] && [ -n "$write_keys" ] && printf '%s\n' "$write_keys" | grep -qxF -- "$1"
+  [ -n "$1" ] && [ -n "$write_keys" ] && grep -qxF -- "$1" <<< "$write_keys"
 }
 
 has_key() {
@@ -109,8 +122,22 @@ has_key() {
   return 1
 }
 
+SOMETHING_ELSE="TOKEN_WRITE_KEYS on $app has something in it that is not a fingerprint. It is not shown here, in case it is secret. The API will not start until it is taken out. Empty the setting with: heroku config:unset TOKEN_WRITE_KEYS -a $app. Then run scripts/public-keys.sh allow-write <fingerprint> for each key that should carry the write role"
+
+# Whether TOKEN_WRITE_KEYS has anything in it that is not a fingerprint.
+holds_something_else() {
+  local print
+  [ "$only_separators" = false ] || return 0
+  while IFS= read -r print; do
+    [ -z "$print" ] || is_fingerprint "$print" || return 0
+  done <<< "$write_keys"
+  return 1
+}
+
 # Each key in $work/keys, with a note beside those that can carry the write
-# role. Says so if TOKEN_WRITE_KEYS names a key the API does not have.
+# role. Says so if TOKEN_WRITE_KEYS has anything that stops the API starting.
+# A value there that is not a fingerprint is never shown, in case something
+# secret was put in the wrong setting.
 list_keys() {
   local key print
   for key in "$work"/keys/*.pem; do
@@ -125,8 +152,12 @@ list_keys() {
   # pattern for file names.
   while IFS= read -r print; do
     [ -n "$print" ] || continue
-    has_key "$print" || echo "TOKEN_WRITE_KEYS on $app names $print, which is none of these keys. The API will not start until it is taken out: scripts/public-keys.sh stop-write '$print'" >&2
+    is_fingerprint "$print" || continue
+    has_key "$print" || echo "TOKEN_WRITE_KEYS on $app names $print, which is none of these keys. The API will not start until it is taken out: scripts/public-keys.sh stop-write $print" >&2
   done <<< "$write_keys"
+  if holds_something_else; then
+    echo "$SOMETHING_ELSE" >&2
+  fi
 }
 
 # Writes write_keys back to the app. With none left the setting is removed,
@@ -139,6 +170,7 @@ save_write_keys() {
   else
     heroku config:unset TOKEN_WRITE_KEYS -a "$app" >/dev/null
   fi
+  only_separators=false
 }
 
 is_fingerprint() {
@@ -198,23 +230,25 @@ case "${1:-}" in
 
   remove)
     [ $# -eq 2 ] || usage
+    wanted="$(printf '%s' "$2" | lower_case)"
+    is_fingerprint "$wanted" || fail "That is not a fingerprint. Run: scripts/public-keys.sh list"
     read_current_keys
     found=false
     for key in "$work"/keys/*.pem; do
-      if [ "$(fingerprint "$key")" = "$2" ]; then
+      if [ "$(fingerprint "$key")" = "$wanted" ]; then
         rm "$key"
         found=true
       fi
     done
-    [ "$found" = true ] || fail "$app has no key with the fingerprint $2. Run: scripts/public-keys.sh list"
+    [ "$found" = true ] || fail "$app has no key with the fingerprint $wanted. Run: scripts/public-keys.sh list"
     compgen -G "$work/keys/*.pem" >/dev/null || fail "That is the only key, so it cannot be removed. Add another first"
     # Off the list of write keys first. The API does not start while that
     # list names a key it does not have.
     read_write_keys
-    if can_write "$2"; then
-      write_keys="$(printf '%s\n' "$write_keys" | grep -vxF -- "$2" || true)"
+    if can_write "$wanted"; then
+      write_keys="$(printf '%s\n' "$write_keys" | grep -vxF -- "$wanted" || true)"
       save_write_keys
-      echo "$2 could carry the write role, so it has been taken off TOKEN_WRITE_KEYS as well."
+      echo "$wanted could carry the write role, so it has been taken off TOKEN_WRITE_KEYS as well."
     fi
     save_keys
     ;;
@@ -222,10 +256,11 @@ case "${1:-}" in
   allow-write)
     [ $# -eq 2 ] || usage
     wanted="$(printf '%s' "$2" | lower_case)"
-    is_fingerprint "$wanted" || fail "$2 is not a fingerprint. Run: scripts/public-keys.sh list"
+    is_fingerprint "$wanted" || fail "That is not a fingerprint. Run: scripts/public-keys.sh list"
     read_current_keys
     has_key "$wanted" || fail "$app has no key with the fingerprint $wanted. Add the key first: scripts/public-keys.sh add <public key file>"
     read_write_keys
+    ! holds_something_else || fail "$SOMETHING_ELSE"
     ! can_write "$wanted" || fail "The key $wanted can already carry the write role on $app"
     write_keys="$(printf '%s\n%s\n' "$write_keys" "$wanted")"
     save_write_keys
@@ -233,22 +268,20 @@ case "${1:-}" in
     list_keys
     ;;
 
-  # Also takes out a value that should never have been in the setting, so
-  # what is given need not be a fingerprint.
+  # The fingerprint need not be that of a key the API has.
   stop-write)
     [ $# -eq 2 ] || usage
     wanted="$(printf '%s' "$2" | lower_case)"
-    [ -n "$wanted" ] || usage
+    is_fingerprint "$wanted" || fail "That is not a fingerprint. Run: scripts/public-keys.sh list"
     read_current_keys
     read_write_keys
-    can_write "$wanted" || fail "$wanted is not on TOKEN_WRITE_KEYS on $app, so nothing has been changed. Run: scripts/public-keys.sh list"
+    if ! can_write "$wanted"; then
+      ! holds_something_else || echo "$SOMETHING_ELSE" >&2
+      fail "$wanted is not on TOKEN_WRITE_KEYS on $app, so nothing has been changed. Run: scripts/public-keys.sh list"
+    fi
     write_keys="$(printf '%s\n' "$write_keys" | grep -vxF -- "$wanted" || true)"
     save_write_keys
-    if is_fingerprint "$wanted"; then
-      echo "A token signed with the key $wanted can no longer change schemes on $app. Heroku restarts the API to pick this up. The keys are now:"
-    else
-      echo "$wanted was not a fingerprint, and has been taken out of TOKEN_WRITE_KEYS on $app. Heroku restarts the API to pick this up. The keys are now:"
-    fi
+    echo "A token signed with the key $wanted can no longer change schemes on $app. Heroku restarts the API to pick this up. The keys are now:"
     list_keys
     ;;
 

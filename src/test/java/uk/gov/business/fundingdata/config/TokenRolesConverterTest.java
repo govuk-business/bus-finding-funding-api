@@ -49,7 +49,9 @@ class TokenRolesConverterTest {
             List.of(Roles.READ, Roles.WRITE),
             List.of(Roles.WRITE, WRITE, Roles.WRITE, Roles.READ),
             Arrays.asList(null, Roles.WRITE),
-            List.of(42, WRITE));
+            List.of(42, WRITE),
+            List.of(Roles.WRITE, 42),
+            Arrays.asList(WRITE, null, true, Map.of("role", Roles.READ)));
 
     // A role is matched exactly, so none of these is the write role or the read role.
     private static final List<Object> NOT_A_ROLE_WE_HAVE = List.of(

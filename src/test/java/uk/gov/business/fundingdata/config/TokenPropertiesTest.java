@@ -134,7 +134,7 @@ class TokenPropertiesTest {
 
     @Test
     void noKeyCanCarryTheWriteRoleUnlessTheSettingNamesOne() {
-        for (var none : Arrays.asList(null, "", "  ", "\n")) {
+        for (var none : Arrays.asList(null, "", "  ", "\n", " \t\r\n\u000b\f")) {
             assertThat(properties(TWO_PEMS, none).writeKeyFingerprints()).isEmpty();
         }
     }
@@ -149,6 +149,8 @@ class TokenPropertiesTest {
                 USUAL_FINGERPRINT + ", " + SECOND_FINGERPRINT + ",",
                 " " + USUAL_FINGERPRINT + "  " + SECOND_FINGERPRINT + " ",
                 USUAL_FINGERPRINT + "\n" + SECOND_FINGERPRINT + "\n",
+                USUAL_FINGERPRINT + "\r\n" + SECOND_FINGERPRINT + "\r\n",
+                "\u000b" + USUAL_FINGERPRINT + "\t\f" + SECOND_FINGERPRINT + "\u000b",
                 USUAL_FINGERPRINT.toUpperCase(Locale.ROOT) + "," + SECOND_FINGERPRINT,
                 USUAL_FINGERPRINT + "," + SECOND_FINGERPRINT + "," + USUAL_FINGERPRINT)) {
             assertThat(properties(TWO_PEMS, both).writeKeyFingerprints())
@@ -184,6 +186,12 @@ class TokenPropertiesTest {
                 USUAL_FINGERPRINT + ";",
                 PEM,
                 "a-secret",
+                // Kinds of space that scripts/public-keys.sh does not pass over, so the API must not either
+                "\u2003" + USUAL_FINGERPRINT,
+                USUAL_FINGERPRINT + "\u2003",
+                USUAL_FINGERPRINT + "\u00a0" + SECOND_FINGERPRINT,
+                USUAL_FINGERPRINT + ",\u001c",
+                "\u2003",
                 // Nothing but the marks that go between fingerprints: a mistake, not a way to say "none"
                 ",",
                 " , ,")) {
