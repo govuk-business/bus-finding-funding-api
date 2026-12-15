@@ -126,6 +126,10 @@ Content-Type: application/json
   "eligibility": ["Based in the United Kingdom"]
 }
 
+### The history of that scheme, newest version first. Needs the same token
+GET {{baseUrl}}/v1/schemes/my-test-grant/history
+Authorization: Bearer {{token}}
+
 ### A scheme with several problems: status 400 and a list of them. Needs the same token
 POST {{baseUrl}}/v1/schemes
 Authorization: Bearer {{token}}

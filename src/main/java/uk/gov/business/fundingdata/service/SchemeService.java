@@ -7,8 +7,11 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.constants.FundingType;
 import uk.gov.business.fundingdata.dto.Scheme;
+import uk.gov.business.fundingdata.dto.SchemeHistory;
 import uk.gov.business.fundingdata.dto.SchemeList;
+import uk.gov.business.fundingdata.dto.SchemeVersion;
 import uk.gov.business.fundingdata.jpa.SchemeEntity;
+import uk.gov.business.fundingdata.jpa.repository.SchemeHistoryRepository;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRepository;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRow;
 import uk.gov.business.fundingdata.jpa.repository.SchemeWriter;
@@ -18,11 +21,17 @@ import uk.gov.business.fundingdata.jpa.repository.SchemeWriter;
 public class SchemeService {
 
     private final SchemeRepository schemeRepository;
+    private final SchemeHistoryRepository historyRepository;
     private final SchemeWriter schemeWriter;
     private final SchemeChecker schemeChecker;
 
-    public SchemeService(SchemeRepository schemeRepository, SchemeWriter schemeWriter, SchemeChecker schemeChecker) {
+    public SchemeService(
+            SchemeRepository schemeRepository,
+            SchemeHistoryRepository historyRepository,
+            SchemeWriter schemeWriter,
+            SchemeChecker schemeChecker) {
         this.schemeRepository = schemeRepository;
+        this.historyRepository = historyRepository;
         this.schemeWriter = schemeWriter;
         this.schemeChecker = schemeChecker;
     }
@@ -45,6 +54,18 @@ public class SchemeService {
 
     public Scheme getScheme(String id) {
         return schemeRepository.findById(id).orElseThrow(() -> new SchemeNotFoundException(id));
+    }
+
+    /**
+     * Every version of a scheme. A scheme that is no longer held, because a copy from the old API removed it,
+     * still has its history.
+     */
+    public SchemeHistory getHistory(String id) {
+        List<SchemeVersion> versions = historyRepository.findVersions(id);
+        if (versions.isEmpty() && !schemeRepository.exists(id)) {
+            throw new SchemeNotFoundException(id);
+        }
+        return new SchemeHistory(id, versions.size(), versions);
     }
 
     /**

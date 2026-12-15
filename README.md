@@ -21,6 +21,7 @@ This README is the reference for settings, commands and tokens.
 | `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
 | `POST /v1/schemes` | Adds a scheme. Needs a token with the write role. See [Add a scheme](#add-a-scheme) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
+| `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
 | `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Needs a token |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/docs` | Documentation, using Swagger UI |
@@ -30,11 +31,11 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
-- Adding a scheme needs a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so schemes can be added only on a laptop.
+- Adding a scheme, and reading the history of one, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so both can be done only on a laptop.
 - Changing and closing schemes are not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes them.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
-- The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either.
+- The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme is not cached at all, because it holds personal data.
 - Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
 
 ## How the code is organised
@@ -292,7 +293,22 @@ curl -X POST http://localhost:8080/v1/schemes \
 - The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. It refuses a request without one.
 - Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
 - A scheme with an ID that is already used is refused with status 409.
-- Each scheme added is recorded in the `scheme_changes` table, with the service, the token's identifier, the person and the time.
+- Each scheme added is recorded in its history, with the service, the token's identifier, the person and the time.
+
+## See the history of a scheme
+
+With the same token, ask for every version of a scheme, newest first:
+
+```sh
+curl http://localhost:8080/v1/schemes/my-test-grant/history \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)"
+```
+
+- Each version says what the scheme said after the change, the kind of change, when it was made, and the service, token and person that made it.
+- It needs the write role, because it holds the work email addresses of staff.
+- A scheme that was put in the database by an import has a first version of kind `loaded`, with nobody named.
+- The example schemes from the getting started guide have no versions, because they are put straight into the database. To record them, run `select record_loaded_schemes();` in the database.
+- The history cannot be changed or removed through the API.
 
 ## Run it in Docker
 
@@ -365,15 +381,15 @@ TARGET_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-
 scripts/copy-schemes.sh
 ```
 
-**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. The record of it in `scheme_changes` is kept. Once schemes are added through this API on Heroku, do not run the copy there again.
+**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. Its history is kept. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added through this API on Heroku, do not run the copy there again.
 
 The two APIs have separate databases. The TypeScript API's database is not shared or moved, so Find funding can be moved back to that API at any time while it exists. Its schemes are reloaded each time it is deployed, so copy them again after that if they have changed.
 
 ## Database
 
-The tables are the TypeScript API's, with one more, `scheme_changes`, which records each change made through this API. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
+The tables are the TypeScript API's, with one more, `scheme_changes`, which holds the history of each scheme. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
 
-To change the tables or a fixed list, add a new file, named with the next number, for example `V6__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
+To change the tables or a fixed list, add a new file, named with the next number, for example `V7__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
 
 Migrations run in the release step, not when the API starts:
 

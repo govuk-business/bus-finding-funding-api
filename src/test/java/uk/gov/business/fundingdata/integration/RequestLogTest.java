@@ -119,8 +119,22 @@ class RequestLogTest extends IntegrationTestBase {
         // Refused because the person is not an email address
         addScheme("person-logged", "sent.person at dsit", scheme.formatted("open"), 400);
 
+        // The history sends the address back, which must not be logged either
+        webTestClient
+                .get()
+                .uri("/v1/schemes/logged-grant/history")
+                .headers(setAuthorisation(Roles.WRITE))
+                .header("X-Request-Id", "history-logged")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("versions[0].person")
+                .isEqualTo("sent.person@dsit.gov.uk");
+
         // Each line is written just after its response is sent, so wait for them all
-        for (var id : List.of("add-logged", "exists-logged", "wrong-logged", "broken-logged", "person-logged")) {
+        for (var id : List.of(
+                "history-logged", "add-logged", "exists-logged", "wrong-logged", "broken-logged", "person-logged")) {
             requestLine(output, id);
         }
         assertThat(output.getAll())

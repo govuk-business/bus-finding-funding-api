@@ -35,6 +35,7 @@ import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.Scheme;
+import uk.gov.business.fundingdata.dto.SchemeHistory;
 import uk.gov.business.fundingdata.dto.SchemeList;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ChangedBy;
@@ -74,6 +75,11 @@ public class SchemeResource {
             A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
 
             The service that made the change comes from the token, and the person from the `X-Changed-By` header.""";
+
+    private static final String HISTORY_DESCRIPTION = """
+            Returns every version of the scheme, newest first: what it said after each change, who made the change and when. Requires role `FUNDING_DATA__RW`, because it holds the work email addresses of staff.
+
+            History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.""";
 
     private final SchemeService schemeService;
 
@@ -163,6 +169,36 @@ public class SchemeResource {
                     @PathVariable
                     String id) {
         return cached(schemeService.getScheme(id));
+    }
+
+    @GetMapping("/{id}/history")
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @Operation(
+            operationId = "getSchemeHistory",
+            summary = "Get the history of a funding scheme",
+            description = HISTORY_DESCRIPTION,
+            responses = {
+                @ApiResponse(responseCode = "200", description = "The scheme's history."),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = "The token is missing, has expired or is not recognised. A token with the write "
+                                + "role signed by a key that cannot carry it is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = "The token does not have the role this needs. Requires role " + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no scheme with this identifier.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public ResponseEntity<SchemeHistory> getSchemeHistory(
+            @Parameter(description = "The scheme's identifier. It does not change.", example = "start_up_loans_uk")
+                    @PathVariable
+                    String id) {
+        // Not kept by the client, because it holds personal data.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(schemeService.getHistory(id));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)

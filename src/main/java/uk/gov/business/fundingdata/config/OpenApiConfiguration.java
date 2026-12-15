@@ -37,7 +37,7 @@ public class OpenApiConfiguration {
     private static final String DESCRIPTION = """
             A proof of concept for GOV.UK Business. It holds pilot data from the One Platform schema workbook, which is still being checked, so check the details with the provider before relying on them.
 
-            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add them. The client that asked for a scheme can cache it for 5 minutes.
+            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add them and read their history. The client that asked for a scheme can cache it for 5 minutes.
 
             New optional fields may be added to version 1 without notice, so ignore any field you do not recognise. Changes that would break existing clients will be made in a new version.""";
 

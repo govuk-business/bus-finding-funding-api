@@ -678,13 +678,13 @@ paths:
       tags:
       - Schemes
       operationId: getSchemeHistory
-      x-status: planned
-      x-story: FF-235
       summary: Get the history of a funding scheme
       description: |-
         Returns every version of the scheme, newest first: what it said after each change, who made the change and when. Requires role `FUNDING_DATA__RW`, because it holds the work email addresses of staff.
 
-        History cannot be changed or removed through the API. A scheme that was already held when the history began has a first version of kind `loaded`.
+        History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.
+
+        This is built (FF-235), apart from `changeSetId`, which comes with FF-237. The match between `version` and the `ETag` header comes with FF-234.
       security:
       - token: []
       parameters:
@@ -1706,7 +1706,6 @@ components:
           example: The lowest amount is more than the highest amount.
     SchemeHistory:
       type: object
-      x-status: planned
       description: Every version of a scheme, newest first.
       required:
       - id
@@ -1717,14 +1716,13 @@ components:
           type: string
         count:
           type: integer
-          minimum: 1
+          minimum: 0
         versions:
           type: array
           items:
             "$ref": "#/components/schemas/SchemeVersion"
     SchemeVersion:
       type: object
-      x-status: planned
       description: One version of a scheme, and the change that made it.
       required:
       - version
@@ -1743,7 +1741,7 @@ components:
           - added
           - changed
           - closed
-          description: 'loaded: already held when the history began. added: added through the API. changed: any other change, including opening a closed scheme again. closed: the status changed to closed-cyclical or closed-permanent.'
+          description: 'loaded: put in the database by an import and not through the API. added: added through the API. changed: any other change, including opening a closed scheme again. closed: the status changed to closed-cyclical or closed-permanent.'
         changedAt:
           type: string
           format: date-time

@@ -102,7 +102,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
 
         assertThat(scheme.get("type").asString()).isEqualTo("http");
         assertThat(scheme.get("scheme").asString()).isEqualTo("bearer");
-        for (var path : List.of("/v1/schemes", "/v1/schemes/{id}", "/v1/lists")) {
+        for (var path : List.of("/v1/schemes", "/v1/schemes/{id}", "/v1/schemes/{id}/history", "/v1/lists")) {
             var operation = spec.get("paths").get(path).get("get");
 
             assertThat(operation.get("security").toString()).isEqualTo("""
@@ -116,10 +116,11 @@ class OpenApiDocsTest extends IntegrationTestBase {
         var paths = specification().get("paths");
         var typeScriptPaths = typeScriptSpecification().get("paths");
 
-        // The lists are published by this API only: they were added after it replaced the TypeScript API. A
-        // path that is on one side and not named here fails, so a difference is always a decision.
+        // The lists and the history are published by this API only: they were added after it replaced the
+        // TypeScript API. A path that is on one side and not named here fails, so a difference is always a decision.
         var expectedPaths = new ArrayList<>(typeScriptPaths.propertyNames());
         expectedPaths.add("/v1/lists");
+        expectedPaths.add("/v1/schemes/{id}/history");
         assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedPaths);
 
         for (var path : typeScriptPaths.propertyNames()) {
@@ -173,6 +174,22 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(strings(schemas.at("/AreaValue/required"))).containsExactlyInAnyOrder("code", "name", "level");
         assertThat(strings(schemas.at("/AreaValue/properties/districts/type")))
                 .containsExactlyInAnyOrder("array", "null");
+    }
+
+    @Test
+    void specificationDescribesTheHistoryAndWhichOfItsPropertiesCanBeMissing() {
+        var schemas = specification().at("/components/schemas");
+
+        assertThat(strings(schemas.at("/SchemeHistory/required"))).containsExactlyInAnyOrder("id", "count", "versions");
+        assertThat(strings(schemas.at("/SchemeVersion/required")))
+                .containsExactlyInAnyOrder("version", "change", "changedAt", "scheme");
+        for (var name : List.of("service", "tokenId", "person", "sourceType", "checkedBy")) {
+            assertThat(strings(schemas.at("/SchemeVersion/properties/" + name + "/type")))
+                    .describedAs(name)
+                    .containsExactlyInAnyOrder("string", "null");
+        }
+        assertThat(schemas.at("/SchemeVersion/properties/scheme/$ref").asString())
+                .isEqualTo("#/components/schemas/Scheme");
     }
 
     // Only what is sent is closed. What is read stays open, because properties may be added to it.
