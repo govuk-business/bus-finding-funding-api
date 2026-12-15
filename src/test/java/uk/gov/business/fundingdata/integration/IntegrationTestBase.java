@@ -55,6 +55,7 @@ public abstract class IntegrationTestBase {
     @BeforeEach
     void loadExampleSchemes() {
         jdbcClient.sql("delete from schemes").update();
+        jdbcClient.sql("delete from scheme_changes").update();
         new ResourceDatabasePopulator(new ClassPathResource("db/example-schemes.sql")).execute(dataSource);
     }
 

@@ -107,6 +107,37 @@ Authorization: Bearer {{token}}
     });
 %}
 
+### Add a scheme: status 201, or 409 if it was added before.
+# On "local" only, with a token from scripts/local-token.sh --write. See "Add a scheme" in README.md
+POST {{baseUrl}}/v1/schemes
+Authorization: Bearer {{token}}
+X-Changed-By: your.name@example.gov.uk
+Content-Type: application/json
+
+{
+  "id": "my-test-grant",
+  "type": "grant",
+  "name": "My test grant",
+  "provider": "Example Council",
+  "summary": "Grants for new equipment.",
+  "url": "https://www.example.com/grant",
+  "status": "open",
+  "checkedOn": "2026-12-15",
+  "eligibility": ["Based in the United Kingdom"]
+}
+
+### A scheme with several problems: status 400 and a list of them. Needs the same token
+POST {{baseUrl}}/v1/schemes
+Authorization: Bearer {{token}}
+X-Changed-By: your.name@example.gov.uk
+Content-Type: application/json
+
+{
+  "id": "My Test Grant",
+  "type": "grant",
+  "interestRate": "6%"
+}
+
 ### No token: status 401
 GET {{baseUrl}}/v1/schemes
 

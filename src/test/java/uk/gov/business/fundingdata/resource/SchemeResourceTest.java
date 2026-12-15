@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.integration.IntegrationTestBase;
 
 /**
@@ -121,15 +122,15 @@ class SchemeResourceTest extends IntegrationTestBase {
             }
 
             @Test
-            void onlyReadingIsAllowed() {
+            void schemeCannotBeDeletedWhateverTheRole() {
                 var response = webTestClient
-                        .post()
-                        .uri("/v1/schemes")
-                        .headers(setAuthorisation())
-                        .bodyValue("{}")
+                        .delete()
+                        .uri("/v1/schemes/example-growth-loan")
+                        .headers(setAuthorisation(Roles.WRITE))
                         .exchange();
 
                 expectProblem(response.expectHeader().valueEquals("Allow", "GET"), 405, "Method not allowed");
+                get("/v1/schemes/example-growth-loan").expectStatus().isOk();
             }
         }
 

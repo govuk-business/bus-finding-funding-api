@@ -175,6 +175,42 @@ class OpenApiDocsTest extends IntegrationTestBase {
                 .containsExactlyInAnyOrder("array", "null");
     }
 
+    // Only what is sent is closed. What is read stays open, because properties may be added to it.
+    @Test
+    void specificationLimitsSchemeThatIsSentAndNotOneThatIsRead() {
+        var schemas = specification().at("/components/schemas");
+        var newScheme = schemas.at("/NewScheme");
+        var sent = newScheme
+                .at("/allOf")
+                .valueStream()
+                .map(part -> part.at("/properties"))
+                .filter(properties -> properties.has("eligibility"))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(newScheme.at("/unevaluatedProperties")).hasToString("false");
+        assertThat(sent.at("/areas")).hasToString("""
+                {"oneOf":[{"allOf":[{"$ref":"#/components/schemas/Areas"}],"unevaluatedProperties":false},{"type":"null"}]}""");
+        assertThat(sent.at("/amount/oneOf/0/unevaluatedProperties")).hasToString("false");
+        for (var end : List.of("min", "max")) {
+            assertThat(sent.at("/amount/oneOf/0/allOf/1/properties/" + end + "/maximum")
+                            .asLong())
+                    .isEqualTo(Integer.MAX_VALUE);
+        }
+        assertThat(sent.at("/eligibility/minItems").asInt()).isEqualTo(1);
+        assertThat(sent.at("/eligibility/maxItems").asInt()).isEqualTo(100);
+
+        for (var held : List.of("sourceType", "checkedBy")) {
+            var types = newScheme.at("/allOf").findValue(held).at("/type");
+            assertThat(strings(types)).describedAs(held).containsExactlyInAnyOrder("string", "null");
+        }
+
+        for (var read : List.of("Scheme", "Areas", "Amount")) {
+            assertThat(schemas.at("/" + read).has("unevaluatedProperties")).isFalse();
+            assertThat(schemas.at("/" + read).has("additionalProperties")).isFalse();
+        }
+    }
+
     // A value marked @Nullable in the code is described as one that may be missing. This relies on a setting
     // in application.yml, springdoc's java-nullable-property-customizer, which is off unless switched on.
     @Test
@@ -195,6 +231,15 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .hasSize(2)
                     .contains("null");
         }
+        // May be missing, and is one of a list of values: the list says null too, or it would refuse it
+        for (var property : List.of("supportSpeed", "premisesTenure")) {
+            assertThat(scheme.at("/" + property + "/enum"))
+                    .describedAs(property)
+                    .hasSizeGreaterThan(1)
+                    .last()
+                    .matches(JsonNode::isNull);
+        }
+        assertThat(scheme.at("/type/enum")).isNotEmpty().noneMatch(JsonNode::isNull);
         assertThat(strings(schemas.at("/Problem/properties/detail/type"))).containsExactlyInAnyOrder("string", "null");
         assertThat(strings(schemas.at("/Amount/properties/min/type"))).containsExactlyInAnyOrder("integer", "null");
         assertThat(strings(schemas.at("/Areas/properties/regions/type"))).containsExactlyInAnyOrder("array", "null");

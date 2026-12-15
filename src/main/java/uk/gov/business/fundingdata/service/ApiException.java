@@ -7,7 +7,12 @@ package uk.gov.business.fundingdata.service;
  * for the response it gets, so none can be left to be reported as a failure of the API.
  */
 public abstract sealed class ApiException extends RuntimeException
-        permits InvalidTypeException, SchemeNotFoundException, UnknownFilterException {
+        permits InvalidSchemeException,
+                InvalidTypeException,
+                PersonNotGivenException,
+                SchemeExistsException,
+                SchemeNotFoundException,
+                UnknownFilterException {
 
     protected ApiException(String message) {
         super(message);

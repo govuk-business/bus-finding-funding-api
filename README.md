@@ -1,8 +1,8 @@
 # Funding data API (bus-finding-funding-api)
 
-A read-only JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
+A JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It rebuilds the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api) in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
+This is a prototype. It began as a copy of the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api), in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. It can now have schemes added to it as well. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
 
 It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
 
@@ -19,6 +19,7 @@ This README is the reference for settings, commands and tokens.
 | Path | Purpose |
 | ---- | ------- |
 | `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
+| `POST /v1/schemes` | Adds a scheme. Needs a token with the write role. See [Add a scheme](#add-a-scheme) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
 | `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Needs a token |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
@@ -29,7 +30,8 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
-- No endpoint changes schemes yet. The role for those that will, `FUNDING_DATA__RW`, is already here, and a token with it can also read. See [The write role](#the-write-role).
+- Adding a scheme needs a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so schemes can be added only on a laptop.
+- Changing and closing schemes are not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes them.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
 - The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either.
@@ -42,8 +44,9 @@ The layout follows the Ministry of Justice's HMPPS services, which are written i
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: which filters are valid, and what happens when a scheme is not found |
-| `src/main/java/.../jpa/repository` | Reads the schemes from the database |
+| `src/main/java/.../service` | The rules: which filters are valid, what happens when a scheme is not found, and the checks on a scheme that is sent |
+| `src/main/java/.../jpa` | The class that maps a scheme to its tables, for saving it |
+| `src/main/java/.../jpa/repository` | Reads the schemes from the database, and saves them |
 | `src/main/java/.../dto` | The published format of a scheme and of an error |
 | `src/main/java/.../constants` | Fixed lists, such as the types of funding, and the role names |
 | `src/main/java/.../config` | Settings: token checking, response headers, the specification and the database address |
@@ -264,6 +267,33 @@ If you do not have Java 25, either use [Run it in Docker](#run-it-in-docker), or
 docker run --rm -v "$PWD":/work -w /work -v gradle-cache:/home/gradle/.gradle gradle:jdk25 gradle build
 ```
 
+## Add a scheme
+
+With the API running locally and a token with the write role, as above, send the whole scheme in the format the API publishes:
+
+```sh
+curl -X POST http://localhost:8080/v1/schemes \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  -H "X-Changed-By: your.name@example.gov.uk" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "my-test-grant",
+    "type": "grant",
+    "name": "My test grant",
+    "provider": "Example Council",
+    "summary": "Grants for new equipment.",
+    "url": "https://www.example.com/grant",
+    "status": "open",
+    "checkedOn": "2026-12-15",
+    "eligibility": ["Based in the United Kingdom"]
+  }'
+```
+
+- The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. It refuses a request without one.
+- Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
+- A scheme with an ID that is already used is refused with status 409.
+- Each scheme added is recorded in the `scheme_changes` table, with the service, the token's identifier, the person and the time.
+
 ## Run it in Docker
 
 To build the API as a container image and run it with its database (requires only Docker):
@@ -335,13 +365,15 @@ TARGET_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-
 scripts/copy-schemes.sh
 ```
 
+**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. The record of it in `scheme_changes` is kept. Once schemes are added through this API on Heroku, do not run the copy there again.
+
 The two APIs have separate databases. The TypeScript API's database is not shared or moved, so Find funding can be moved back to that API at any time while it exists. Its schemes are reloaded each time it is deployed, so copy them again after that if they have changed.
 
 ## Database
 
-The tables are the TypeScript API's. Its four migration files were moved to `src/main/resources/db/migration` unchanged, and are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
+The tables are the TypeScript API's, with one more, `scheme_changes`, which records each change made through this API. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
 
-To change the tables or a fixed list, add a new file, for example `V5__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
+To change the tables or a fixed list, add a new file, named with the next number, for example `V6__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
 
 Migrations run in the release step, not when the API starts:
 

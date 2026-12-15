@@ -21,7 +21,7 @@ A request passes through three layers, each in its own package under `uk.gov.bus
 | ------- | ------------------ |
 | `resource` | Endpoints. Read the request, call a service, return the response. No rules, no SQL |
 | `service` | The rules. Marked `@Transactional(readOnly = true)`, with `@Transactional` on any method that changes data |
-| `jpa` | The database. `jpa/repository` holds the classes that read and write it |
+| `jpa` | The database. `jpa/repository` holds the classes that read and write it, and `jpa` itself the class that maps a scheme to its tables |
 
 Alongside them:
 
@@ -33,7 +33,7 @@ Alongside them:
 
 The schemes are read with SQL that builds the published JSON in the database, carried over from the TypeScript API. That stays: always read schemes through `SchemeRepository`.
 
-Database mapping classes (JPA entities) will be added in `jpa` with the first endpoints that change data, and are for changing data only. A scheme is spread over its own table, a details table for its type and seven list tables. Reading it through mapping classes would take many queries and could not be checked against the TypeScript API so directly. The SQL takes one query.
+Schemes are saved through `SchemeWriter`, with a database mapping class (a JPA entity), `SchemeEntity`. It is for saving only. A scheme is spread over its own table, a details table for its type and seven list tables. Reading it through mapping classes would take many queries and could not be checked against the TypeScript API so directly. The SQL takes one query.
 
 ## Adding or changing an endpoint
 
@@ -44,6 +44,18 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
    - **Security:** no token, an expired or wrongly signed token, a token without the role
    - **Validation:** every way the request can be wrong
    - **HappyPath:** the working cases
+
+## Adding an endpoint that changes data
+
+The steps above apply, and also:
+
+- Take the person from the `X-Changed-By` header and the service from the token, with `ChangedBy`, and record the change in the same transaction as the change itself. There must never be a change without a record of it.
+- Check everything that was sent before saving anything, and report every problem together, with `SentProperties`. Do not rely on the database to refuse bad data: its errors would reach the client as a failure of the API.
+- Never log what was sent or the person's email address, which is personal data.
+- Any request that is not a read needs the write role. `ResourceServerConfiguration` checks that before the request is read, whatever the endpoint says. State the role on the endpoint as well.
+- In the tests, check that a request that is refused has saved nothing.
+
+A property added to the published format, `Scheme`, must also be added to `SchemeChecker` and `SchemeEntity`. `AddSchemeTest` fails until `SchemeChecker` has it. Add it to the scheme in that test too, which checks it is saved and read back.
 
 ## Changing the database
 

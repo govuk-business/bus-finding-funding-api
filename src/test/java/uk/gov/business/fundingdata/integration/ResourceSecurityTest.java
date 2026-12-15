@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import uk.gov.business.fundingdata.constants.Roles;
 
 /**
  * Fails if any endpoint has no access rule, so a new endpoint cannot be left open by mistake. An endpoint
@@ -56,7 +57,7 @@ class ResourceSecurityTest extends IntegrationTestBase {
         }
 
         // Guards against the test passing because it found nothing to check.
-        assertThat(found).contains("GET /v1/schemes", "GET /v1/schemes/{id}", "GET /v1/lists");
+        assertThat(found).contains("GET /v1/schemes", "GET /v1/schemes/{id}", "POST /v1/schemes", "GET /v1/lists");
         // A name left here after its endpoint has gone could excuse a new one by mistake.
         assertThat(found).containsAll(withoutRole);
     }
@@ -77,6 +78,20 @@ class ResourceSecurityTest extends IntegrationTestBase {
                     .exchange()
                     .expectStatus()
                     .value(status -> assertThat(status).isLessThan(400));
+        }
+    }
+
+    @Test
+    void openEndpointsAreOpenOnlyForReading() {
+        for (var path : List.of("/", "/health", "/info", "/openapi.json", "/docs")) {
+            webTestClient.post().uri(path).exchange().expectStatus().isUnauthorized();
+            webTestClient
+                    .post()
+                    .uri(path)
+                    .headers(setAuthorisation(Roles.READ))
+                    .exchange()
+                    .expectStatus()
+                    .isForbidden();
         }
     }
 

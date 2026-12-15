@@ -1,22 +1,30 @@
 package uk.gov.business.fundingdata.service;
 
 import java.util.List;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.constants.FundingType;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.dto.SchemeList;
+import uk.gov.business.fundingdata.jpa.SchemeEntity;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRepository;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRow;
+import uk.gov.business.fundingdata.jpa.repository.SchemeWriter;
 
 @Service
 @Transactional(readOnly = true)
 public class SchemeService {
 
     private final SchemeRepository schemeRepository;
+    private final SchemeWriter schemeWriter;
+    private final SchemeChecker schemeChecker;
 
-    public SchemeService(SchemeRepository schemeRepository) {
+    public SchemeService(SchemeRepository schemeRepository, SchemeWriter schemeWriter, SchemeChecker schemeChecker) {
         this.schemeRepository = schemeRepository;
+        this.schemeWriter = schemeWriter;
+        this.schemeChecker = schemeChecker;
     }
 
     /** Lists the schemes that match the filters. A filter with no values matches every scheme. */
@@ -37,5 +45,31 @@ public class SchemeService {
 
     public Scheme getScheme(String id) {
         return schemeRepository.findById(id).orElseThrow(() -> new SchemeNotFoundException(id));
+    }
+
+    /**
+     * Adds a scheme, and records who added it. If anything is wrong, nothing is saved.
+     *
+     * @param sent the scheme as it was sent, which has not been checked
+     * @return the scheme as it is now published
+     */
+    @Transactional
+    public Scheme addScheme(JsonNode sent, ChangedBy changedBy) {
+        CheckedScheme checked = schemeChecker.check(sent);
+        String id = checked.scheme().id();
+        if (schemeRepository.exists(id)) {
+            throw new SchemeExistsException(id);
+        }
+        try {
+            schemeWriter.add(
+                    new SchemeEntity(checked.scheme(), checked.areaCodes(), checked.sourceType(), checked.checkedBy()));
+        } catch (DuplicateKeyException e) {
+            // Another request added a scheme with the same ID after the check above.
+            throw new SchemeExistsException(id);
+        }
+
+        Scheme added = getScheme(id);
+        schemeWriter.recordAdded(added, changedBy.service(), changedBy.tokenId(), changedBy.person());
+        return added;
     }
 }
