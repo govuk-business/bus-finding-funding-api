@@ -17,7 +17,10 @@ public record ChangedBy(String service, String tokenId, String person) {
     public static final String HEADER = "X-Changed-By";
 
     // Enough to catch a name or an identifier sent by mistake. Only a message to it can show an address is real.
-    private static final Pattern EMAIL = Pattern.compile("[^@\\s\\p{Cntrl}]+@[^@\\s\\p{Cntrl}]+\\.[^@\\s\\p{Cntrl}]+");
+    // No part between the dots can hold a dot itself, so there is only one way to match an address, and a long one
+    // made to be slow is not.
+    private static final Pattern EMAIL =
+            Pattern.compile("[^@\\s\\p{Cntrl}]+@[^@.\\s\\p{Cntrl}]+(?:\\.[^@.\\s\\p{Cntrl}]+)+");
 
     // The longest an email address can be.
     private static final int MAX_LENGTH = 254;

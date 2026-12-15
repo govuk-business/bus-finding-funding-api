@@ -3,9 +3,10 @@ package uk.gov.business.fundingdata.service;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -108,25 +109,24 @@ final class SentProperties {
         return value.asInt();
     }
 
-    /** A list of text values, each different from the others. Empty if none was sent. */
-    List<String> texts(String name) {
+    /**
+     * A list of text values, each different from the others, with the position each was sent in. In the order
+     * they were sent, and empty if none was.
+     */
+    Map<String, Integer> texts(String name) {
         JsonNode list = value(name);
         if (list == null) {
-            return List.of();
+            return Map.of();
         }
         if (!list.isArray()) {
             problem(name, "wrong-type", name + " must be a list");
-            return List.of();
+            return Map.of();
         }
-        var texts = new ArrayList<String>();
-        for (int i = 0; i < list.size(); i++) {
-            String pointer = itemPointer(name, i);
-            String text = text(list.get(i), pointer, "Each value in " + name);
-            if (text != null && texts.contains(text)) {
-                problems.add(new ProblemError(
-                        pointer, "duplicate", "%s is in %s more than once".formatted(shown(text), name)));
-            } else if (text != null) {
-                texts.add(text);
+        var texts = new LinkedHashMap<String, Integer>();
+        for (int position = 0; position < list.size(); position++) {
+            String text = text(list.get(position), itemPointer(name, position), "Each value in " + name);
+            if (text != null && texts.putIfAbsent(text, position) != null) {
+                problemInList(name, position, "duplicate", "%s is in %s more than once".formatted(shown(text), name));
             }
         }
         return texts;
@@ -150,6 +150,12 @@ final class SentProperties {
         return value(name) != null;
     }
 
+    /** How many values a list was sent with, whatever they are. None if it was not sent or is not a list. */
+    int howMany(String name) {
+        JsonNode value = value(name);
+        return value != null && value.isArray() ? value.size() : 0;
+    }
+
     /** Whether a list was sent with nothing in it. */
     boolean isEmptyList(String name) {
         JsonNode value = value(name);
@@ -170,14 +176,8 @@ final class SentProperties {
     }
 
     /** Reports a problem with the value at one position in a list. */
-    void problemInList(String name, String value, String code, String detail) {
-        JsonNode list = object.get(name);
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).isString() && list.get(i).asString().equals(value)) {
-                problems.add(new ProblemError(itemPointer(name, i), code, detail));
-                return;
-            }
-        }
+    void problemInList(String name, int position, String code, String detail) {
+        problems.add(new ProblemError(itemPointer(name, position), code, detail));
     }
 
     /** A value that was sent, in quotation marks and cut short if it is long, for use in a message. */

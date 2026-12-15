@@ -12,9 +12,21 @@ import org.jspecify.annotations.Nullable;
         allOf = Scheme.class)
 public record NewScheme(
         @Schema(
+                // Said here because the setting that adds it for Scheme does not reach a schema made of others
+                types = {"string", "null"},
                 description =
-                        "How the scheme was found, from `sourceTypes` in `GET /v1/lists`. Held but not " + "published.",
+                        "How the scheme was found, from `sourceTypes` in `GET /v1/lists`. Held but not published.",
                 example = "flagship-national")
         @Nullable String sourceType,
 
-        @Schema(description = "Who last checked the details with the provider. Held but not published.") @Nullable String checkedBy) {}
+        @Schema(
+                types = {"string", "null"},
+                description = "Who last checked the details with the provider. Held but not published.")
+        @Nullable String checkedBy) {
+
+    /**
+     * The most statements a scheme's eligibility can have. It is far more than any scheme has. The database numbers
+     * the statements, and can count only so far.
+     */
+    public static final int MOST_STATEMENTS = 100;
+}

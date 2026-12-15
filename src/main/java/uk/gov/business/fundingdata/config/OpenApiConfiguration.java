@@ -6,7 +6,12 @@ import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -25,6 +30,9 @@ public class OpenApiConfiguration {
 
     /** The name the specification gives to the way a client proves who it is. Endpoints refer to it. */
     public static final String TOKEN_SECURITY_SCHEME = "token";
+
+    private static final Schema<?> NOTHING_ELSE = new JsonSchema().booleanSchemaValue(false);
+    private static final BigDecimal LARGEST_AMOUNT = BigDecimal.valueOf(Integer.MAX_VALUE);
 
     private static final String DESCRIPTION = """
             A proof of concept for GOV.UK Business. It holds pilot data from the One Platform schema workbook, which is still being checked, so check the details with the provider before relying on them.
@@ -51,14 +59,53 @@ public class OpenApiConfiguration {
         };
     }
 
-    /** Says that a scheme that is sent can have no property but those described, which the API checks. */
+    /**
+     * Describes a scheme that is sent more closely than one that is read. The API refuses a property it does not
+     * know, in the scheme, its areas and its amount, and sets limits on the amount and the eligibility. What is
+     * read stays open, because properties may be added to it.
+     */
     @Bean
-    public GlobalOpenApiCustomizer refuseUnknownProperties() {
-        return specification -> specification
-                .getComponents()
-                .getSchemas()
-                .get(NewScheme.class.getSimpleName())
-                .setUnevaluatedProperties(new JsonSchema().booleanSchemaValue(false));
+    public GlobalOpenApiCustomizer limitsOnWhatIsSent() {
+        return specification -> {
+            var amount = closed("Amount");
+            amount.addAllOfItem(object(Map.of(
+                    "min",
+                    wholeNumber().maximum(LARGEST_AMOUNT),
+                    "max",
+                    wholeNumber().maximum(LARGEST_AMOUNT))));
+            var eligibility = ofType("array");
+            eligibility.minItems(1).maxItems(NewScheme.MOST_STATEMENTS);
+
+            var newScheme = specification.getComponents().getSchemas().get(NewScheme.class.getSimpleName());
+            newScheme.addAllOfItem(object(Map.of(
+                    "areas", orNothing(closed("Areas")), "amount", orNothing(amount), "eligibility", eligibility)));
+            newScheme.setUnevaluatedProperties(NOTHING_ELSE);
+        };
+    }
+
+    private static Schema<?> closed(String name) {
+        var schema = new JsonSchema();
+        schema.addAllOfItem(new JsonSchema().$ref("#/components/schemas/" + name));
+        schema.setUnevaluatedProperties(NOTHING_ELSE);
+        return schema;
+    }
+
+    private static Schema<?> orNothing(Schema<?> schema) {
+        return new JsonSchema().addOneOfItem(schema).addOneOfItem(ofType("null"));
+    }
+
+    private static Schema<?> wholeNumber() {
+        return ofType("integer").types(new LinkedHashSet<>(List.of("integer", "null")));
+    }
+
+    private static Schema<?> object(Map<String, Schema<?>> properties) {
+        var schema = ofType("object");
+        new TreeMap<>(properties).forEach(schema::addProperty);
+        return schema;
+    }
+
+    private static Schema<?> ofType(String type) {
+        return new JsonSchema().types(new LinkedHashSet<>(List.of(type)));
     }
 
     private static <T> void allowNull(Schema<T> property) {

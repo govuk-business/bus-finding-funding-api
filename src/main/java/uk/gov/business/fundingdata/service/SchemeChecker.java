@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -19,6 +20,7 @@ import uk.gov.business.fundingdata.dto.AreaValue;
 import uk.gov.business.fundingdata.dto.Areas;
 import uk.gov.business.fundingdata.dto.ListValue;
 import uk.gov.business.fundingdata.dto.Lists;
+import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.ProblemError;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRepository;
@@ -36,16 +38,14 @@ import uk.gov.business.fundingdata.jpa.repository.SchemeRepository;
 @Component
 class SchemeChecker {
 
-    // Far more than any scheme has. The database numbers the statements, and can count only so far.
-    private static final int MOST_STATEMENTS = 100;
-
     private static final Pattern ID = Pattern.compile("[a-z0-9]+([_-][a-z0-9]+)*");
     private static final int LONGEST_ID = 100;
 
-    // Any kind of space is refused, not only the plain one.
-    private static final Pattern HTTPS_ADDRESS = Pattern.compile("https://\\S+", Pattern.UNICODE_CHARACTER_CLASS);
+    // It must name a site, with a dot in its name. Any kind of space is refused, not only the plain one.
+    private static final Pattern HTTPS_ADDRESS = Pattern.compile(
+            "https://[\\w-]+(?:\\.[\\w-]+)+(?::\\d{1,5})?(?:[/?#]\\S*)?", Pattern.UNICODE_CHARACTER_CLASS);
 
-    private static final List<String> PREMISES_TENURES = List.of("own", "rent", "either");
+    private static final Set<String> PREMISES_TENURES = Set.of("own", "rent", "either");
 
     // The details that only one type of funding has.
     private static final Map<FundingType, List<String>> DETAILS = Map.of(
@@ -184,7 +184,7 @@ class SchemeChecker {
             properties.problem(
                     name,
                     "https-only",
-                    "%s must be a web address that starts with https:// and has no spaces, not %s"
+                    "%s must be a full web address that starts with https:// and has no spaces, not %s"
                             .formatted(name, shown(address)));
         }
         return address;
@@ -252,7 +252,7 @@ class SchemeChecker {
         Map<String, String> codes = known.stream()
                 .filter(area -> area.level().equals(level))
                 .collect(Collectors.toMap(publishedAs, AreaValue::code));
-        List<String> sent = allFromList(areas, name, List.copyOf(codes.keySet()));
+        List<String> sent = allFromList(areas, name, codes.keySet());
         sent.stream().filter(codes::containsKey).map(codes::get).forEach(areaCodes::add);
         return sent;
     }
@@ -262,17 +262,19 @@ class SchemeChecker {
             properties.problem("eligibility", "required", "eligibility is missing");
             return List.of();
         }
-        List<String> eligibility = properties.texts("eligibility");
-        if (properties.isEmptyList("eligibility")) {
-            properties.problem("eligibility", "required", "eligibility must have at least one statement");
-        }
-        if (eligibility.size() > MOST_STATEMENTS) {
+        // Looked at first, so that a list that is far too long is not read.
+        if (properties.howMany("eligibility") > NewScheme.MOST_STATEMENTS) {
             properties.problem(
                     "eligibility",
                     "too-many",
-                    "eligibility must have no more than %d statements".formatted(MOST_STATEMENTS));
+                    "eligibility must have no more than %d statements".formatted(NewScheme.MOST_STATEMENTS));
+            return List.of();
         }
-        return eligibility;
+        Map<String, Integer> eligibility = properties.texts("eligibility");
+        if (properties.isEmptyList("eligibility")) {
+            properties.problem("eligibility", "required", "eligibility must have at least one statement");
+        }
+        return List.copyOf(eligibility.keySet());
     }
 
     private static void checkDetailsAreForType(SentProperties properties, @Nullable String type) {
@@ -297,7 +299,7 @@ class SchemeChecker {
 
     // One value from a fixed list. Null if it is not there or is not on the list.
     private static @Nullable String fromList(
-            SentProperties properties, String name, List<String> allowed, boolean required) {
+            SentProperties properties, String name, Set<String> allowed, boolean required) {
         String value = required ? properties.requiredText(name) : properties.text(name);
         if (value != null && !allowed.contains(value)) {
             properties.problem(name, "not-on-list", notAllowed(name, value));
@@ -306,21 +308,21 @@ class SchemeChecker {
         return value;
     }
 
-    private static List<String> allFromList(SentProperties properties, String name, List<String> allowed) {
-        List<String> values = properties.texts(name);
-        for (String value : values) {
+    private static List<String> allFromList(SentProperties properties, String name, Set<String> allowed) {
+        Map<String, Integer> values = properties.texts(name);
+        values.forEach((value, position) -> {
             if (!allowed.contains(value)) {
-                properties.problemInList(name, value, "not-on-list", notAllowed(name, value));
+                properties.problemInList(name, position, "not-on-list", notAllowed(name, value));
             }
-        }
-        return values;
+        });
+        return List.copyOf(values.keySet());
     }
 
     private static String notAllowed(String name, String value) {
         return "%s is not an allowed value for %s".formatted(shown(value), name);
     }
 
-    private static List<String> codes(List<ListValue> list) {
-        return list.stream().map(ListValue::code).toList();
+    private static Set<String> codes(List<ListValue> list) {
+        return list.stream().map(ListValue::code).collect(Collectors.toSet());
     }
 }

@@ -152,8 +152,16 @@ class AddSchemeTest extends IntegrationTestBase {
 
         @Test
         void personIsNeeded() {
-            var notPeople = new ArrayList<@Nullable String>(
-                    List.of("", "Sam Jones", "sam.jones", "@dsit.gov.uk", "sam@dsit", "a b@dsit.gov.uk"));
+            var notPeople = new ArrayList<@Nullable String>(List.of(
+                    "",
+                    "Sam Jones",
+                    "sam.jones",
+                    "@dsit.gov.uk",
+                    "sam@dsit",
+                    "a b@dsit.gov.uk",
+                    "sam@dsit..uk",
+                    "sam@.gov.uk",
+                    "sam@dsit.gov.uk."));
             notPeople.add("a".repeat(250) + "@dsit.gov.uk");
             notPeople.add(null);
             for (var person : notPeople) {
@@ -214,6 +222,11 @@ class AddSchemeTest extends IntegrationTestBase {
                     wrong("url", "\"https://www.example.com/a\\u00a0b\"", "/url", "https-only"),
                     wrong("url", "\"https://www.example.com\\n\"", "/url", "https-only"),
                     wrong("url", "\"https://\"", "/url", "https-only"),
+                    // No site is named
+                    wrong("url", "\"https:///apply\"", "/url", "https-only"),
+                    wrong("url", "\"https://#apply\"", "/url", "https-only"),
+                    wrong("url", "\"https://localhost/apply\"", "/url", "https-only"),
+                    wrong("applicationUrl", "\"https://?from=list\"", "/applicationUrl", "https-only"),
                     wrong("applicationUrl", "\"www.example.com\"", "/applicationUrl", "https-only"),
                     wrong("status", "\"closed\"", "/status", "not-on-list"),
                     wrong("replacedBy", "\"no-such-scheme\"", "/replacedBy", "unknown-scheme"),
@@ -371,6 +384,57 @@ class AddSchemeTest extends IntegrationTestBase {
             expectProblem(answer.get(10, TimeUnit.SECONDS), 409, "Scheme already exists");
             assertThat(published("new-loan").get("name").asString()).isEqualTo("Other");
             assertThat(changes()).isEmpty();
+        }
+
+        @Test
+        void eachProblemInListIsReportedAtThePositionItWasSentIn() {
+            var scheme =
+                    loanWith("sectors", "[\"magic\", \"construction\", 7, \"magic\", \"construction\", \"spells\"]");
+
+            assertThat(errors(send(scheme)))
+                    .extracting(Error::pointer, Error::code)
+                    .containsExactlyInAnyOrder(
+                            tuple("/sectors/0", "not-on-list"),
+                            tuple("/sectors/2", "wrong-type"),
+                            tuple("/sectors/3", "duplicate"),
+                            tuple("/sectors/4", "duplicate"),
+                            tuple("/sectors/5", "not-on-list"));
+            assertNothingSaved();
+        }
+
+        // The scheme has been written by the time its record is refused, so this shows that it is taken back out.
+        @Test
+        void schemeIsNotSavedIfTheChangeCannotBeRecorded() {
+            var token = token().roles(Roles.WRITE).identifier("refused-by-test").sign();
+            jdbcClient
+                    .sql(
+                            "alter table scheme_changes add constraint refused_by_test check (token_id <> 'refused-by-test')")
+                    .update();
+            try {
+                send(LOAN, token, PERSON).expectStatus().isEqualTo(500);
+            } finally {
+                jdbcClient
+                        .sql("alter table scheme_changes drop constraint refused_by_test")
+                        .update();
+            }
+
+            assertNothingSaved();
+            var tables = jdbcClient
+                    .sql("select table_name from information_schema.columns "
+                            + "where column_name = 'scheme_id' and table_schema = current_schema()")
+                    .query(String.class)
+                    .list();
+            assertThat(tables).contains("loan_details", "scheme_eligibility", "scheme_changes");
+            for (var table : tables) {
+                assertThat(jdbcClient
+                                .sql("select count(*) from " + table + " where scheme_id = 'new-loan'")
+                                .query(Long.class)
+                                .single())
+                        .as(table)
+                        .isZero();
+            }
+            // Nothing is in the way of sending it again
+            send(LOAN, token, PERSON).expectStatus().isCreated();
         }
 
         // Fails when a property is added to the published format and not to the checks.

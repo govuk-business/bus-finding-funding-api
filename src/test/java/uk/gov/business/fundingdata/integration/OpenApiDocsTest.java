@@ -177,11 +177,34 @@ class OpenApiDocsTest extends IntegrationTestBase {
 
     // Only what is sent is closed. What is read stays open, because properties may be added to it.
     @Test
-    void specificationSaysThatUnknownPropertyIsRefusedWhenSchemeIsSentButNotWhenItIsRead() {
+    void specificationLimitsSchemeThatIsSentAndNotOneThatIsRead() {
         var schemas = specification().at("/components/schemas");
+        var newScheme = schemas.at("/NewScheme");
+        var sent = newScheme
+                .at("/allOf")
+                .valueStream()
+                .map(part -> part.at("/properties"))
+                .filter(properties -> properties.has("eligibility"))
+                .findFirst()
+                .orElseThrow();
 
-        assertThat(schemas.at("/NewScheme/unevaluatedProperties").isBoolean()).isTrue();
-        assertThat(schemas.at("/NewScheme/unevaluatedProperties").asBoolean()).isFalse();
+        assertThat(newScheme.at("/unevaluatedProperties")).hasToString("false");
+        assertThat(sent.at("/areas")).hasToString("""
+                {"oneOf":[{"allOf":[{"$ref":"#/components/schemas/Areas"}],"unevaluatedProperties":false},{"type":"null"}]}""");
+        assertThat(sent.at("/amount/oneOf/0/unevaluatedProperties")).hasToString("false");
+        for (var end : List.of("min", "max")) {
+            assertThat(sent.at("/amount/oneOf/0/allOf/1/properties/" + end + "/maximum")
+                            .asLong())
+                    .isEqualTo(Integer.MAX_VALUE);
+        }
+        assertThat(sent.at("/eligibility/minItems").asInt()).isEqualTo(1);
+        assertThat(sent.at("/eligibility/maxItems").asInt()).isEqualTo(100);
+
+        for (var held : List.of("sourceType", "checkedBy")) {
+            var types = newScheme.at("/allOf").findValue(held).at("/type");
+            assertThat(strings(types)).describedAs(held).containsExactlyInAnyOrder("string", "null");
+        }
+
         for (var read : List.of("Scheme", "Areas", "Amount")) {
             assertThat(schemas.at("/" + read).has("unevaluatedProperties")).isFalse();
             assertThat(schemas.at("/" + read).has("additionalProperties")).isFalse();
