@@ -61,6 +61,10 @@ services:
       # The public key that tokens are checked against, from your shell.
       # Make a key pair with scripts/create-key.sh.
       TOKEN_PUBLIC_KEY: ${TOKEN_PUBLIC_KEY:-}
+      # The fingerprints of the keys that can carry the role that changes
+      # schemes. With none, no token can. To let your own key:
+      #   export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"
+      TOKEN_WRITE_KEYS: ${TOKEN_WRITE_KEYS:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

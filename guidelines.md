@@ -37,7 +37,7 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 ## Adding or changing an endpoint
 
-1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.java`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
+1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.java`: `READ` for an endpoint that reads, `WRITE` for one that changes data. A token with `WRITE` can also read, so an endpoint that reads names only `READ`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
 2. Describe it for the specification: `@Operation` with a summary, the role it needs and every response, including the error responses.
 3. Throw an exception for an error in the request. Make it a subclass of `ApiException` and add it to the list that class permits. The build then fails until `ApiExceptionHandler` says which response it gets. Do not build error responses in the endpoint.
 4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups, as `SchemeResourceTest` does:
@@ -55,7 +55,7 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 - The tests need Docker, because `PostgresTestContainer` starts a real Postgres database. There is no in-memory database: the SQL relies on Postgres.
 - `IntegrationTestBase` loads the made-up example schemes in `src/test/resources/db/example-schemes.sql` before each test, so a test can change the data without affecting the next.
-- `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation("A_ROLE")` for other roles. To check a token is refused, change one thing about a good one, for example `token().issuer("someone-else").sign()`.
+- `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation("A_ROLE")` for other roles. The usual test key can carry the write role. The second key, `secondKey()`, cannot, as a developer's cannot. To check a token is refused, change one thing about a good one, for example `token().issuer("someone-else").sign()`.
 - The files in `src/test/resources/expected` are the TypeScript API's responses. While both APIs exist, a change to the published format must be made in both.
 
 ## Code style
@@ -71,6 +71,7 @@ Database mapping classes (JPA entities) will be added in `jpa` with the first en
 
 - The API holds only public keys. A private key that signs tokens is never in the repository.
 - Never log a token, and never put one in a test name, an error message or a pull request.
+- The write role counts only in a token signed with a key on the list in `TOKEN_WRITE_KEYS`. Do not add a setting, a profile or a test shortcut that turns that check off. On a laptop and in the tests, the local key is put on the list.
 - Settings come from environment variables, listed in `application.yml`. Do not add a setting anywhere else.
 
 ## Commits and pull requests

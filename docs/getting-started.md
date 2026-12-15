@@ -149,6 +149,7 @@ For a real change:
 | `docker compose up` says port 5433 is already in use | Another database is using the port, perhaps this one started from another folder | Run `docker ps` to find it, and stop it |
 | The API stops as it starts with `TOKEN_PUBLIC_KEY is not set` | The `export` line was not run in this terminal | Run it again, then start the API |
 | Every request gets status 401, "Token not recognised" | The token was signed with a different key from the one the API was started with, or it has expired | Restart the API after `export TOKEN_PUBLIC_KEY=...`, and issue a new token |
+| A token from `scripts/local-token.sh --write` gets status 401, "Token not recognised" | Your local key is not on the API's list of keys that can carry the write role | Restart the API after `export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"` |
 | The build fails at `spotlessJavaCheck` | The code is not formatted | Run `./gradlew spotlessApply` |
 | The build fails with a warning shown as an error | The compiler's warnings fail the build | Fix what it reports. See [Guidelines](../guidelines.md#code-style) |
 | The build passes very quickly and you doubt the tests ran | Gradle reused the results of an earlier run | Run `./gradlew clean build --no-build-cache` |

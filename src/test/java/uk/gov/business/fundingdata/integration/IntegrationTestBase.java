@@ -47,6 +47,8 @@ public abstract class IntegrationTestBase {
     static void properties(DynamicPropertyRegistry registry) {
         PostgresTestContainer.setupProperties(registry);
         registry.add("funding-data.token.public-key", JwtAuthorisationHelper::publicKeysPem);
+        // The usual key can carry the write role. The second key cannot, as a developer's cannot.
+        registry.add("funding-data.token.write-keys", JwtAuthorisationHelper::writeKeyFingerprint);
     }
 
     // Before each test, so a test can change the data without affecting the next.
@@ -130,6 +132,11 @@ public abstract class IntegrationTestBase {
                         .sign(),
                 JwtAuthorisationHelper.token().issuer("someone-else").sign(),
                 JwtAuthorisationHelper.token().audience("another-api").sign(),
+                // The write role, from a key that is not allowed to carry it
+                JwtAuthorisationHelper.token()
+                        .roles(Roles.WRITE)
+                        .signedWith(JwtAuthorisationHelper.secondKey())
+                        .sign(),
                 "not-a-token");
         for (var token : notValid) {
             var response = getWithToken(uri, token)

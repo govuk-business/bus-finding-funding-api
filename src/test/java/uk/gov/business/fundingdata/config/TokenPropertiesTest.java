@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,23 @@ class TokenPropertiesTest {
 
     private static final String PEM = JwtAuthorisationHelper.publicKeyPem();
     private static final String TWO_PEMS = JwtAuthorisationHelper.publicKeysPem();
+    private static final String USUAL_FINGERPRINT = JwtAuthorisationHelper.writeKeyFingerprint();
+    private static final String SECOND_FINGERPRINT = JwtAuthorisationHelper.secondKeyFingerprint();
+
+    // A public key made with openssl for this test alone, and the fingerprint that scripts/public-keys.sh
+    // prints for it. Its private key was never kept.
+    private static final String OPENSSL_PEM = """
+            -----BEGIN PUBLIC KEY-----
+            MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwZpdBmd1dCeIMVAVcIMr
+            JmnlBkA8MM2AalUGQVqeM/YhMKl/iXosGdt2fCVEp3jUMGrx2KPqtPKkVUAc66f7
+            Mct803eRxr9gS69WlZ2d7pv60ichD6+Gm3yLea2itVjOJMPESWnxTdn/yCNjAsp4
+            l8qnHYNCtqhSlz+yMza+72IXGxMFNYGakCtugNpn56/2R7mw+tdjFY+U3RXE7Ye7
+            zAyY9qvHA+9HhtlfbUaPwk/+RNFaFhdpQcRbIswiJHhmuqjJj3TeP2T0Y5+mJeO5
+            fesmTxjr2/NTroqKGWkWZxmnSYcuQL8VMTeeX4uyVHKo+jeEXX1auHKcItHmJdex
+            cQIDAQAB
+            -----END PUBLIC KEY-----
+            """;
+    private static final String OPENSSL_FINGERPRINT = "d97ed03ea549ef94";
 
     @Test
     void publicKeyIsReadFromPemFilesContents() {
@@ -84,7 +102,111 @@ class TokenPropertiesTest {
         }
     }
 
+    @Test
+    void fingerprintIsTheOneThatScriptsPublicKeysShShows() {
+        assertThat(properties(OPENSSL_PEM).rsaPublicKeysByFingerprint()).containsOnlyKeys(OPENSSL_FINGERPRINT);
+    }
+
+    @Test
+    void publicKeysAreGivenByFingerprintInTheOrderOfTheSetting() {
+        var keys = properties(TWO_PEMS).rsaPublicKeysByFingerprint();
+
+        assertThat(keys.keySet()).containsExactly(USUAL_FINGERPRINT, SECOND_FINGERPRINT);
+        assertThat(keys.values()).containsExactlyElementsOf(properties(TWO_PEMS).rsaPublicKeys());
+    }
+
+    @Test
+    void sameKeyGivenTwiceIsOneKey() {
+        assertThat(properties(PEM + PEM).rsaPublicKeysByFingerprint()).containsOnlyKeys(USUAL_FINGERPRINT);
+    }
+
+    // A fingerprint is short enough that someone could make a key to match another's. The list of write keys
+    // names keys by fingerprint, so two keys must never share one.
+    @Test
+    void twoDifferentKeysWithTheSameFingerprintAreReported() {
+        var keys = properties(TWO_PEMS).rsaPublicKeys();
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> TokenProperties.byFingerprint(keys, _ -> "0123456789abcdef"))
+                .withMessage("TOKEN_PUBLIC_KEY has two different keys with the fingerprint 0123456789abcdef. "
+                        + "Remove both, and find out where they came from");
+    }
+
+    @Test
+    void noKeyCanCarryTheWriteRoleUnlessTheSettingNamesOne() {
+        for (var none : Arrays.asList(null, "", "  ", "\n")) {
+            assertThat(properties(TWO_PEMS, none).writeKeyFingerprints()).isEmpty();
+        }
+    }
+
+    @Test
+    void writeKeysAreReadWithCommasSpacesOrLineBreaksBetweenThemAndInEitherCase() {
+        assertThat(properties(TWO_PEMS, USUAL_FINGERPRINT).writeKeyFingerprints())
+                .containsExactly(USUAL_FINGERPRINT);
+
+        for (var both : List.of(
+                USUAL_FINGERPRINT + "," + SECOND_FINGERPRINT,
+                USUAL_FINGERPRINT + ", " + SECOND_FINGERPRINT + ",",
+                " " + USUAL_FINGERPRINT + "  " + SECOND_FINGERPRINT + " ",
+                USUAL_FINGERPRINT + "\n" + SECOND_FINGERPRINT + "\n",
+                USUAL_FINGERPRINT.toUpperCase(Locale.ROOT) + "," + SECOND_FINGERPRINT,
+                USUAL_FINGERPRINT + "," + SECOND_FINGERPRINT + "," + USUAL_FINGERPRINT)) {
+            assertThat(properties(TWO_PEMS, both).writeKeyFingerprints())
+                    .containsExactly(USUAL_FINGERPRINT, SECOND_FINGERPRINT);
+        }
+    }
+
+    // Otherwise a fingerprint typed wrongly would leave the staff website unable to write, with nothing to
+    // say why, or a key that has been removed would still be named.
+    @Test
+    void writeKeyThatIsNoneOfTheApisKeysIsReported() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> properties(PEM, SECOND_FINGERPRINT).writeKeyFingerprints())
+                .withMessage("TOKEN_WRITE_KEYS has the fingerprint " + SECOND_FINGERPRINT
+                        + ", which is not the fingerprint of any key in TOKEN_PUBLIC_KEY");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> properties(TWO_PEMS, USUAL_FINGERPRINT + ",0123456789abcdef")
+                        .writeKeyFingerprints())
+                .withMessage("TOKEN_WRITE_KEYS has the fingerprint 0123456789abcdef, which is not the fingerprint "
+                        + "of any key in TOKEN_PUBLIC_KEY");
+    }
+
+    @Test
+    void writeKeyThatIsNotFingerprintIsReportedWithoutRepeatingIt() {
+        var tooShort = USUAL_FINGERPRINT.substring(1);
+        var tooLong = USUAL_FINGERPRINT + "0";
+        for (var wrong : List.of(
+                "${TOKEN_WRITE_KEYS}",
+                "all",
+                "true",
+                tooShort,
+                tooLong,
+                USUAL_FINGERPRINT + ";",
+                PEM,
+                "a-secret",
+                // Nothing but the marks that go between fingerprints: a mistake, not a way to say "none"
+                ",",
+                " , ,")) {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(() -> properties(TWO_PEMS, wrong).writeKeyFingerprints())
+                    .withMessage("TOKEN_WRITE_KEYS has a value that is not the fingerprint of a key. A fingerprint "
+                            + "is 16 characters, each a number or a letter from a to f")
+                    .withMessageNotContaining("a-secret");
+        }
+    }
+
+    @Test
+    void writeKeysAreNotReadWhenThePublicKeyIsWrong() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> properties(null, USUAL_FINGERPRINT).writeKeyFingerprints())
+                .withMessage("TOKEN_PUBLIC_KEY is not set");
+    }
+
     private static TokenProperties properties(@Nullable String publicKey) {
-        return new TokenProperties(publicKey, "govuk-business", "funding-data-api");
+        return properties(publicKey, null);
+    }
+
+    private static TokenProperties properties(@Nullable String publicKey, @Nullable String writeKeys) {
+        return new TokenProperties(publicKey, writeKeys, "govuk-business", "funding-data-api");
     }
 }

@@ -9,6 +9,12 @@ name: Issue a token
 # It is started by hand, from the Actions tab. The "tokens" environment only
 # gives its secrets to a run on main, and can ask a second person to approve
 # each run.
+#
+# The staff website's token can change schemes, so it is signed with a key
+# of its own, which is a secret of a second environment, "write-tokens".
+# The API accepts the write role from that key and no other. A second
+# person must approve each run that uses it, and they can see from the
+# environment's name what they are approving.
 
 on:
   workflow_dispatch:
@@ -19,6 +25,7 @@ on:
         type: choice
         options:
           - find-funding
+          - funding-admin
       days:
         description: How many days the token lasts, from 1 to 366
         required: true
@@ -30,14 +37,14 @@ permissions:
 jobs:
   issue:
     name: Issue a token for ${{ inputs.client }}
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.client != 'funding-admin'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: tokens
-    # One at a time, so that two runs cannot leave the client with the older
-    # of two tokens.
+    # One at a time for each client, so that two runs cannot leave the client
+    # with the older of two tokens.
     concurrency:
-      group: issue-token
+      group: issue-token-${{ inputs.client }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,3 +60,30 @@ jobs:
           TOKEN_PRIVATE_KEY: ${{ secrets.TOKEN_PRIVATE_KEY }}
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           FUNDING_API_URL: ${{ vars.FUNDING_API_URL }}
+
+  # The same steps, with the key that can carry the write role. Kept as a
+  # job of its own so that the key is only ever given to this job.
+  issue-write:
+    name: Issue a token that can change schemes for ${{ inputs.client }}
+    if: github.ref == 'refs/heads/main' && inputs.client == 'funding-admin'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: write-tokens
+    # A group of its own, so that a run waiting here for approval does not
+    # hold up a new token for another client.
+    concurrency:
+      group: issue-token-${{ inputs.client }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: scripts/install-token.sh
+        env:
+          CLIENT: ${{ inputs.client }}
+          DAYS: ${{ inputs.days }}
+          TOKEN_PRIVATE_KEY: ${{ secrets.TOKEN_WRITE_PRIVATE_KEY }}
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          FUNDING_API_URL: ${{ vars.FUNDING_API_URL }}
+          FUNDING_ADMIN_APP: ${{ vars.FUNDING_ADMIN_APP }}

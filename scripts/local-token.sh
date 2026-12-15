@@ -16,14 +16,19 @@
 #   --key FILE          the private key to sign with. For local, local/token-private.pem;
 #                       for heroku, ~/.funding-api-key/token-private.pem
 #   --copy              also copy the token to the clipboard
+#   --write             give the token the role that changes schemes. For the API
+#                       on this laptop only, started with your key on its list of
+#                       write keys:
+#                       export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"
 #
 # For local, it makes the key pair first if there is none. The API on this
 # laptop must be started with the matching public key, as docs/getting-started.md
 # shows. For heroku, your public key must already be on the API: see "Call the
 # API on Heroku from the command line" in README.md.
 #
-# A token is only signed by a key on this laptop. The key that signs tokens for
-# Find funding is never needed.
+# A token is only signed by a key on this laptop. The keys that sign tokens for
+# Find funding and for the staff website are never needed. On Heroku your own
+# key can read and cannot change anything, so --write is refused for heroku.
 #
 # Uses openssl and jq.
 
@@ -36,6 +41,7 @@ days=1
 client="$(id -un | tr -c 'A-Za-z0-9_.\n-' '-')"
 key=""
 copy=false
+role="FUNDING_DATA__RO"
 
 fail() {
   echo "$1" >&2
@@ -45,6 +51,7 @@ fail() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --copy) copy=true; shift; continue ;;
+    --write) role="FUNDING_DATA__RW"; shift; continue ;;
     --env | --days | --client | --key) [ $# -ge 2 ] || fail "$1 needs a value" ;;
     *) fail "Unknown option: $1. See the top of scripts/local-token.sh" ;;
   esac
@@ -67,13 +74,14 @@ case "$env" in
     fi
     ;;
   heroku)
+    [ "$role" = FUNDING_DATA__RO ] || fail "A developer's key cannot change schemes on Heroku, so --write is for the API on this laptop only"
     key="${key:-$HOME/.funding-api-key/token-private.pem}"
     [ -e "$key" ] || fail "There is no key at $key. To get one, see \"Call the API on Heroku from the command line\" in README.md"
     ;;
   *) fail "--env must be local or heroku" ;;
 esac
 
-token="$(scripts/issue-token.sh --client "$client" --days "$days" --key "$key")"
+token="$(scripts/issue-token.sh --client "$client" --days "$days" --key "$key" --role "$role")"
 
 # Saved for IntelliJ's HTTP Client, beside the values in http/http-client.env.json.
 # Only this user can read the file, and git ignores it.

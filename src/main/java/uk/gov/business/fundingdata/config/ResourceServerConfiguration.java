@@ -11,7 +11,9 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.security.interfaces.RSAPublicKey;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -50,6 +52,9 @@ public class ResourceServerConfiguration {
     public static final List<String> OPEN_PATHS = List.of(
             "/", "/robots.txt", "/health/**", "/info", "/openapi.json", "/openapi.json/**", "/docs", "/swagger-ui/**");
 
+    /** How our tokens are signed. A token signed any other way is refused. */
+    static final JWSAlgorithm TOKEN_ALGORITHM = JWSAlgorithm.RS256;
+
     private static final String FORBIDDEN_TITLE = "Not allowed";
     private static final String FORBIDDEN_DETAIL = "The token does not have the role this needs";
 
@@ -87,22 +92,26 @@ public class ResourceServerConfiguration {
 
     /**
      * Checks a token's signature against our public keys, then that it has not expired, was issued by us and
-     * is for this API. A token is accepted if any one of the keys matches its signature.
+     * is for this API. A token is accepted if any one of the keys matches its signature, with one exception: a
+     * token that carries the write role is accepted only from a key that is allowed to carry it. See
+     * {@link WriteKeyValidator}.
      *
      * <p>This will change when tokens come from an AWS managed service. Such a service publishes its keys at
      * an address and replaces them from time to time, so the keys will be fetched, not held in a setting. The
-     * audience check will need looking at again too: not every service puts an audience in its tokens.
+     * audience check will need looking at again too: not every service puts an audience in its tokens. The
+     * service will also decide which client has which role, and the list of write keys goes.
      */
     @Bean
     public JwtDecoder jwtDecoder(TokenProperties properties) {
-        List<JWK> keys = properties.rsaPublicKeys().stream()
+        Map<String, RSAPublicKey> publicKeys = properties.rsaPublicKeysByFingerprint();
+        List<JWK> keys = publicKeys.values().stream()
                 .<JWK>map(key -> new RSAKey.Builder(key).build())
                 .toList();
 
         // Our tokens do not say which key signed them, so each key is tried in turn.
         var processor = new DefaultJWTProcessor<SecurityContext>();
         processor.setJWSKeySelector(
-                new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, new ImmutableJWKSet<>(new JWKSet(keys))));
+                new JWSVerificationKeySelector<>(TOKEN_ALGORITHM, new ImmutableJWKSet<>(new JWKSet(keys))));
         // The claims are checked by the validators below, as Spring Security's own builder arranges.
         processor.setJWTClaimsSetVerifier((claims, context) -> {});
 
@@ -111,7 +120,8 @@ public class ResourceServerConfiguration {
                 new JwtTimestampValidator(),
                 new JwtIssuerValidator(properties.issuer()),
                 claimValidator("A token must have an expiry time", jwt -> jwt.getExpiresAt() != null),
-                claimValidator("The token is not for this API", jwt -> isFor(jwt, properties.audience())))));
+                claimValidator("The token is not for this API", jwt -> isFor(jwt, properties.audience())),
+                new WriteKeyValidator(publicKeys, properties.writeKeyFingerprints()))));
         return decoder;
     }
 

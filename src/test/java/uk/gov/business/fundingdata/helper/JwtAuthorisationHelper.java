@@ -10,12 +10,14 @@ import com.nimbusds.jwt.SignedJWT;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -59,6 +61,19 @@ public final class JwtAuthorisationHelper {
         return SECOND_KEY_PAIR.getPrivate();
     }
 
+    /**
+     * The fingerprint of the usual key. The API under test lets this key carry the write role, as it lets the
+     * key that signs the staff website's token. The second key is not on that list, as a developer's is not.
+     */
+    public static String writeKeyFingerprint() {
+        return fingerprint(KEY_PAIR);
+    }
+
+    /** The fingerprint of the second key, as the API's logs and {@code scripts/public-keys.sh} show it. */
+    public static String secondKeyFingerprint() {
+        return fingerprint(SECOND_KEY_PAIR);
+    }
+
     /** A key the API does not know, for checking it refuses tokens signed by someone else. */
     public static PrivateKey unknownKey() {
         return UNKNOWN_KEY;
@@ -82,6 +97,17 @@ public final class JwtAuthorisationHelper {
                 + "\n-----END PUBLIC KEY-----\n";
     }
 
+    // Worked out here separately from the API's own code, so that each checks the other.
+    private static String fingerprint(KeyPair keyPair) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(keyPair.getPublic().getEncoded());
+            return HexFormat.of().formatHex(hash, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("This version of Java cannot work out a SHA-256", e);
+        }
+    }
+
     private static KeyPair newKeyPair() {
         try {
             var generator = KeyPairGenerator.getInstance("RSA");
@@ -94,7 +120,7 @@ public final class JwtAuthorisationHelper {
 
     public static final class TokenBuilder {
 
-        private @Nullable List<String> roles = List.of(Roles.READ);
+        private @Nullable Object roles = List.of(Roles.READ);
         private @Nullable Duration expiresIn = Duration.ofHours(1);
         private String issuer = ISSUER;
         private String audience = AUDIENCE;
@@ -104,6 +130,15 @@ public final class JwtAuthorisationHelper {
 
         public TokenBuilder roles(String... roles) {
             this.roles = List.of(roles);
+            return this;
+        }
+
+        /**
+         * Roles written in an unusual way: any value that JSON can hold, such as a single name where a list
+         * is expected, or a list with something in it that is not a name.
+         */
+        public TokenBuilder rolesClaim(Object roles) {
+            this.roles = roles;
             return this;
         }
 

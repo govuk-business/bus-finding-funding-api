@@ -13,6 +13,9 @@ funding-data:
   token:
     # The API does not start without the public key, so it is never left open by mistake.
     public-key: ${TOKEN_PUBLIC_KEY:}
+    # The fingerprints of the public keys that may carry the role that changes schemes. With none, no token
+    # can change a scheme. There is no setting that turns this check off.
+    write-keys: ${TOKEN_WRITE_KEYS:}
     issuer: ${TOKEN_ISSUER:govuk-business}
     audience: ${TOKEN_AUDIENCE:funding-data-api}
 
