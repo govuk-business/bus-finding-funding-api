@@ -1275,6 +1275,7 @@ components:
           - 1-to-3-months
           - 4-to-6-months
           - over-6-months
+          - null
         decisionTime:
           type:
           - string
@@ -1307,6 +1308,7 @@ components:
           - own
           - rent
           - either
+          - null
         interestRate:
           type:
           - string
@@ -1589,7 +1591,9 @@ components:
       - type: object
         properties:
           origin:
-            "$ref": "#/components/schemas/Origin"
+            oneOf:
+            - "$ref": "#/components/schemas/Origin"
+            - type: 'null'
           sourceType:
             type:
             - string
