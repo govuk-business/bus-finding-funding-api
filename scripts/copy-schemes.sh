@@ -8,7 +8,8 @@
 #
 # The target must already have its tables: run the release step first. Only
 # the schemes and their details and lists are copied, not the fixed lists,
-# which the migrations fill.
+# which the migrations fill. Each scheme that is new or has changed is recorded
+# in the target's history as loaded.
 #
 # Uses Docker, for the same version of the Postgres tools as the database.
 # For a database on this computer, use host.docker.internal as its host.
@@ -57,8 +58,13 @@ fi
 # One transaction, so the target is never left half copied.
 {
   echo "begin;"
+  # Nothing else can change a scheme until the copy is done. Schemes can still be read. The function below
+  # takes the same lock, but too late to stop a scheme being added while the copy deletes and loads.
+  echo "lock table public.schemes in exclusive mode;"
   echo "delete from schemes;"
   cat "$dump"
+  # The copy clears the search path, so the schema is named.
+  echo "select public.record_loaded_schemes();"
   echo "commit;"
 } | postgres sh -c 'psql --no-psqlrc --quiet --output /dev/null --set ON_ERROR_STOP=1 "$TARGET_DATABASE_URL"'
 

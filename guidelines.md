@@ -37,7 +37,7 @@ Schemes are saved through `SchemeWriter`, with a database mapping class (a JPA e
 
 ## Adding or changing an endpoint
 
-1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.java`: `READ` for an endpoint that reads, `WRITE` for one that changes data. A token with `WRITE` can also read, so an endpoint that reads names only `READ`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
+1. Give it an access rule: `@PreAuthorize("hasRole('...')")` on the class or the method, using a role from `constants/Roles.java`: `READ` for an endpoint that reads, `WRITE` for one that changes data. A token with `WRITE` can also read, so an endpoint that reads names only `READ`. The exception is one that gives personal data, such as the history of a scheme, which names `WRITE`. `ResourceSecurityTest` fails the build if an endpoint has none. An endpoint that is meant to be open must be named in that test and in `ResourceServerConfiguration.OPEN_PATHS`.
 2. Describe it for the specification: `@Operation` with a summary, the role it needs and every response, including the error responses.
 3. Throw an exception for an error in the request. Make it a subclass of `ApiException` and add it to the list that class permits. The build then fails until `ApiExceptionHandler` says which response it gets. Do not build error responses in the endpoint.
 4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups, as `SchemeResourceTest` does:
@@ -55,7 +55,7 @@ The steps above apply, and also:
 - Any request that is not a read needs the write role. `ResourceServerConfiguration` checks that before the request is read, whatever the endpoint says. State the role on the endpoint as well.
 - In the tests, check that a request that is refused has saved nothing.
 
-A property added to the published format, `Scheme`, must also be added to `SchemeChecker` and `SchemeEntity`. `AddSchemeTest` fails until `SchemeChecker` has it. Add it to the scheme in that test too, which checks it is saved and read back.
+A property added to the published format, `Scheme`, must also be added to `SchemeChecker` and `SchemeEntity`, and to the database function `record_loaded_schemes()` in a new migration. `SchemeHistoryTest` checks the function. `AddSchemeTest` fails until `SchemeChecker` has it. Add it to the scheme in that test too, which checks it is saved and read back.
 
 ## Changing the database
 

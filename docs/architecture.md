@@ -99,10 +99,20 @@ erDiagram
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
-- **`scheme_changes`** records each change made through the API: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added. It is not linked to `schemes`, so a record outlives its scheme. The email addresses are personal data: how long they are kept is to be decided in [FF-235](https://gov-uk.atlassian.net/browse/FF-235), before any key can change schemes on Heroku.
+- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so does `scripts/copy-schemes.sh`.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
 The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
+
+### Personal data
+
+The history holds the work email address of each person who changed a scheme.
+
+The name of whoever last checked a scheme with its provider (`checkedBy`) is free text, so it could be a person's name too. It is empty for every scheme that came from the workbook. It is held with the scheme and in the history, and is not published.
+
+- **Why the address is held:** to show who approved what was published.
+- **Who can see it:** a service whose token has the write role, and anyone who can read the database. It is never written to the logs.
+- **How long it is kept:** to be agreed with the data owner, and put in place, before any key can change schemes on Heroku. The proposal is two years after the change. The address is then removed, and the rest of the record is kept. The table now insists on an address for every change made through the API, so a migration must allow for one that has been removed. The same decision should cover `checkedBy`.
 
 ### Why the SQL builds the JSON
 
@@ -200,7 +210,7 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- Changing and closing a scheme, its history and where it came from, and sending several changes together (FF-234 to FF-237).
+- Changing and closing a scheme, where it came from, and sending several changes together (FF-234, FF-236 and FF-237).
 - The import of the One Platform schema workbook.
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).
