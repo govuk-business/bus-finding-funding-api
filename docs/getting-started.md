@@ -109,6 +109,8 @@ They are under `src/main/java/uk/gov/business/fundingdata/`.
 
 Then read `resource/SchemeResourceTest.java`, under `src/test/java`. It shows how every endpoint is tested: over HTTP, against a real database, in three groups for security, validation and the working cases.
 
+`resource/ListResource.java` is a second, smaller example of the same layers: it publishes the allowed values for each list a scheme uses.
+
 [Architecture](architecture.md) explains how these fit together, and why.
 
 ## 6. Make a change

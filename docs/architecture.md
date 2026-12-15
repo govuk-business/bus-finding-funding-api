@@ -87,7 +87,7 @@ erDiagram
 - **`schemes`** holds what every scheme has: its name, provider, summary, status, amounts and dates.
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
-- **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them.
+- **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
 The tables are created by the four Flyway files in `src/main/resources/db/migration`. They are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.

@@ -20,6 +20,7 @@ This README is the reference for settings, commands and tokens.
 | ---- | ------- |
 | `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
+| `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Needs a token |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |
@@ -27,10 +28,10 @@ This README is the reference for settings, commands and tokens.
 | `/info` | The build number and commit the API was built from |
 | `/robots.txt` | Stops search engines crawling the API |
 
-- Reading the schemes needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
+- Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
-- The client that asked for a scheme response can cache it for 5 minutes. Shared caches cannot keep it.
+- The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either.
 - Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
 
 ## How the code is organised
@@ -359,6 +360,7 @@ The scheme JSON, the filters and the error format are the same. These are differ
 - a token is a signed token with a role and an expiry, not a shared secret, so a token without the role gets status 403
 - `/health` returns `"status":"UP"`, Spring Boot's format, not `{"status":"ok"}`
 - `/info`, `/health/liveness` and `/health/readiness` are new
+- `/v1/lists` is new. The TypeScript API did not publish the allowed values, so each caller kept its own copy
 - a request that is not a `GET` gets status 405, not 404
 - a request that asks for a format other than JSON, for example `Accept: text/html`, gets status 406. The TypeScript API sends JSON whatever is asked for
 - a path that does not exist gets status 401 without a token, and 404 with one

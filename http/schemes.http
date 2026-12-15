@@ -94,6 +94,19 @@ Authorization: Bearer {{token}}
     });
 %}
 
+### The allowed values for each list a scheme uses
+GET {{baseUrl}}/v1/lists
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The lists are given, each value with its code and name", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.sectors.length > 0, "no sectors");
+        client.assert(response.body.sectors[0].code !== undefined && response.body.sectors[0].name !== undefined, "a sector has no code or name");
+        client.assert(response.body.areas.some(area => area.level === "county" && area.districts.length > 0), "no county has its districts");
+    });
+%}
+
 ### No token: status 401
 GET {{baseUrl}}/v1/schemes
 

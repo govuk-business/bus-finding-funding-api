@@ -96,13 +96,13 @@ class OpenApiDocsTest extends IntegrationTestBase {
     }
 
     @Test
-    void specificationSaysTheSchemesNeedToken() {
+    void specificationSaysTheSchemesAndTheListsNeedToken() {
         var spec = specification();
         var scheme = spec.at("/components/securitySchemes/token");
 
         assertThat(scheme.get("type").asString()).isEqualTo("http");
         assertThat(scheme.get("scheme").asString()).isEqualTo("bearer");
-        for (var path : List.of("/v1/schemes", "/v1/schemes/{id}")) {
+        for (var path : List.of("/v1/schemes", "/v1/schemes/{id}", "/v1/lists")) {
             var operation = spec.get("paths").get(path).get("get");
 
             assertThat(operation.get("security").toString()).isEqualTo("""
@@ -116,7 +116,11 @@ class OpenApiDocsTest extends IntegrationTestBase {
         var paths = specification().get("paths");
         var typeScriptPaths = typeScriptSpecification().get("paths");
 
-        assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(typeScriptPaths.propertyNames());
+        // The lists are published by this API only: they were added after it replaced the TypeScript API. A
+        // path that is on one side and not named here fails, so a difference is always a decision.
+        var expectedPaths = new ArrayList<>(typeScriptPaths.propertyNames());
+        expectedPaths.add("/v1/lists");
+        assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedPaths);
 
         for (var path : typeScriptPaths.propertyNames()) {
             var operation = paths.get(path).get("get");
@@ -153,6 +157,22 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(schemas.get("Areas").get("properties").propertyNames())
                 .containsExactlyInAnyOrder("countries", "regions", "localAuthorities");
         assertThat(schemas.get("Amount").get("properties").propertyNames()).containsExactlyInAnyOrder("min", "max");
+    }
+
+    @Test
+    void specificationDescribesTheListsAndWhichOfTheirPropertiesCanBeMissing() {
+        var schemas = specification().at("/components/schemas");
+
+        // Every list is always there, even if it is empty.
+        assertThat(strings(schemas.at("/Lists/required")))
+                .isNotEmpty()
+                .containsExactlyInAnyOrderElementsOf(
+                        schemas.at("/Lists/properties").propertyNames());
+        assertThat(strings(schemas.at("/ListValue/required"))).containsExactlyInAnyOrder("code", "name");
+        // Only a county has districts.
+        assertThat(strings(schemas.at("/AreaValue/required"))).containsExactlyInAnyOrder("code", "name", "level");
+        assertThat(strings(schemas.at("/AreaValue/properties/districts/type")))
+                .containsExactlyInAnyOrder("array", "null");
     }
 
     // A value marked @Nullable in the code is described as one that may be missing. This relies on a setting

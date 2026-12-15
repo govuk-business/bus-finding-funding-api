@@ -3,6 +3,8 @@ package uk.gov.business.fundingdata.integration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.ActiveProfiles;
@@ -61,6 +64,89 @@ public abstract class IntegrationTestBase {
     /** Sends a token with these roles and no others. */
     protected Consumer<HttpHeaders> setAuthorisation(String... roles) {
         return JwtAuthorisationHelper.setAuthorisation(roles);
+    }
+
+    /** A request with a token that can read. */
+    protected WebTestClient.ResponseSpec get(String uri) {
+        return webTestClient.get().uri(uri).headers(setAuthorisation()).exchange();
+    }
+
+    protected WebTestClient.ResponseSpec getWithToken(String uri, String token) {
+        return webTestClient
+                .get()
+                .uri(uri)
+                .headers(headers -> headers.setBearerAuth(token))
+                .exchange();
+    }
+
+    /** Checks a response is an error in the problem format, with this status and title. */
+    protected static WebTestClient.BodyContentSpec expectProblem(
+            WebTestClient.ResponseSpec response, int status, String title) {
+        return response.expectStatus()
+                .isEqualTo(status)
+                .expectHeader()
+                .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .expectBody()
+                .jsonPath("type")
+                .isEqualTo("about:blank")
+                .jsonPath("title")
+                .isEqualTo(title)
+                .jsonPath("status")
+                .isEqualTo(status);
+    }
+
+    /** The checks every protected endpoint must pass. Call it from the security tests of each endpoint. */
+    protected void assertSecured(String uri) {
+        var noToken = webTestClient
+                .get()
+                .uri(uri)
+                .exchange()
+                .expectHeader()
+                .valueEquals("WWW-Authenticate", "Bearer")
+                .expectHeader()
+                .valueEquals("Cache-Control", "no-store");
+        expectProblem(noToken, 401, "Token required")
+                .jsonPath("detail")
+                .isEqualTo("Send your token in the Authorization header, as the word Bearer followed by the token");
+
+        // A valid token without the role: one with other roles, with an empty list, or with no list at all
+        var withoutTheRole = List.of(
+                JwtAuthorisationHelper.token().roles("BANANAS").sign(),
+                JwtAuthorisationHelper.token().roles().sign(),
+                JwtAuthorisationHelper.token().withoutRolesClaim().sign());
+        for (var token : withoutTheRole) {
+            var response = getWithToken(uri, token).expectHeader().valueEquals("Cache-Control", "no-store");
+            expectProblem(response, 403, "Not allowed")
+                    .jsonPath("detail")
+                    .isEqualTo("The token does not have the role this needs");
+        }
+
+        // Tokens that are not valid
+        var notValid = List.of(
+                JwtAuthorisationHelper.token().expiresIn(Duration.ofMinutes(-5)).sign(),
+                JwtAuthorisationHelper.token().withoutExpiry().sign(),
+                JwtAuthorisationHelper.token()
+                        .signedWith(JwtAuthorisationHelper.unknownKey())
+                        .sign(),
+                JwtAuthorisationHelper.token().issuer("someone-else").sign(),
+                JwtAuthorisationHelper.token().audience("another-api").sign(),
+                "not-a-token");
+        for (var token : notValid) {
+            var response = getWithToken(uri, token)
+                    .expectHeader()
+                    .valueEquals("WWW-Authenticate", "Bearer error=\"invalid_token\"");
+            expectProblem(response, 401, "Token not recognised");
+        }
+
+        // Not sent as a Bearer token
+        var basic = webTestClient
+                .get()
+                .uri(uri)
+                .header(
+                        "Authorization",
+                        "Basic " + JwtAuthorisationHelper.token().sign())
+                .exchange();
+        expectProblem(basic, 401, "Token not recognised");
     }
 
     /** The contents of a file in {@code src/test/resources}, for example {@code /expected/schemes.json}. */

@@ -56,7 +56,7 @@ class ResourceSecurityTest extends IntegrationTestBase {
         }
 
         // Guards against the test passing because it found nothing to check.
-        assertThat(found).contains("GET /v1/schemes", "GET /v1/schemes/{id}");
+        assertThat(found).contains("GET /v1/schemes", "GET /v1/schemes/{id}", "GET /v1/lists");
         // A name left here after its endpoint has gone could excuse a new one by mistake.
         assertThat(found).containsAll(withoutRole);
     }
