@@ -51,6 +51,7 @@ public record TokenProperties(
 
     private static final Pattern FINGERPRINT = Pattern.compile("[0-9a-f]{" + KeyFingerprint.LENGTH + "}");
     private static final Pattern BETWEEN_FINGERPRINTS = Pattern.compile("[\\s,]+");
+    private static final Pattern ONLY_SPACES = Pattern.compile("\\s*");
 
     // The value is not repeated, in case something secret was put in the wrong setting.
     private static final String NOT_A_FINGERPRINT = "TOKEN_WRITE_KEYS has a value that is not the fingerprint of a "
@@ -88,14 +89,16 @@ public record TokenProperties(
      * fingerprint of no key the API has, stops the API starting, so a mistake is never taken to mean "none".
      */
     public Set<String> writeKeyFingerprints() {
-        String value = writeKeys == null ? "" : writeKeys.strip();
-        if (value.isEmpty()) {
+        // Only the spaces that BETWEEN_FINGERPRINTS allows are passed over, here and below, as
+        // scripts/public-keys.sh does. Any other kind of space is a value that is not a fingerprint. If the two
+        // read the setting differently, the script could fail to take a key off the list.
+        if (writeKeys == null || ONLY_SPACES.matcher(writeKeys).matches()) {
             return Set.of();
         }
 
         Set<String> known = rsaPublicKeysByFingerprint().keySet();
         var fingerprints = new LinkedHashSet<String>();
-        for (String entry : BETWEEN_FINGERPRINTS.split(value)) {
+        for (String entry : BETWEEN_FINGERPRINTS.split(writeKeys)) {
             if (entry.isEmpty()) {
                 continue;
             }
