@@ -124,7 +124,11 @@ heroku logs -n 1500 -a govuk-business-funding-data | grep -i 'personal data'
 
 ### Backups
 
-On 16 December 2026 the database was on Heroku's `essential-0` plan, with no backups and no schedule for making them. To see how it is now:
+The database on Heroku is not backed up. Heroku is for trying out what the API does. Before the API is used in production it moves to the GOV.UK Business platform on AWS, with its database on Amazon RDS, and backups are set up there. The Lead Technical Architect for GOV.UK Business decided this on 16 December 2026.
+
+So a change made through the API on Heroku cannot be recovered if the database is lost. Until schemes are changed through it, they can be copied again from the TypeScript API.
+
+The database is on Heroku's `essential-0` plan. To check that there are still no backups, and no schedule for making them:
 
 ```sh
 heroku pg:info -a govuk-business-funding-data
@@ -132,9 +136,7 @@ heroku pg:backups -a govuk-business-funding-data
 heroku pg:backups:schedules -a govuk-business-funding-data
 ```
 
-**Without a backup, a change made through this API cannot be recovered if the database is lost.** Until schemes are changed through this API, they can be copied again from the TypeScript API. Decide how to back up the database before any key can change schemes on Heroku.
-
-A backup holds the same work email addresses as the history, for as long as it is kept. On this plan, [Heroku keeps](https://devcenter.heroku.com/articles/heroku-postgres-backups):
+If someone does make a backup, it holds the same work email addresses as the history, for as long as it is kept. On this plan, [Heroku keeps](https://devcenter.heroku.com/articles/heroku-postgres-backups):
 
 - backups made on a schedule: daily ones for 7 days, and one weekly
 - backups made by hand: the latest 5, however old they are. One can outlast the two years, so delete it when it is no longer needed, with `heroku pg:backups:delete <backup> -a govuk-business-funding-data`.
