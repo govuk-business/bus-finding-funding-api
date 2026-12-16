@@ -110,6 +110,41 @@ Then revert the change on `main`, or the next deploy brings it back.
 
 `scripts/copy-schemes.sh` replaces the schemes in one database with those in another. See the [README](../README.md#funding-data). It refuses to copy from a database with no schemes. It records each scheme it adds or changes in the history, and gives every scheme the workbook as its origin. Any scheme added through this API is lost, and any change made through it, so do not run it on Heroku once schemes are added or changed there.
 
+### Check that personal data is being removed
+
+The API removes work email addresses, and the names of those who checked schemes, from the history two years after each change. The [architecture](architecture.md#personal-data) document says why. It does this by itself, a minute after it starts and every six hours after that, and writes one line each time:
+
+```sh
+heroku logs -n 1500 -a govuk-business-funding-data | grep -i 'personal data'
+```
+
+- `Removed personal data kept for P2Y from the history of schemes. Records changed: 0` is the usual line. No change is two years old before December 2028.
+- `Personal data could not be removed` means it failed. The line has the reason. It is tried again six hours later, or as soon as the API is restarted.
+- If there is no line at all from the last six hours, the API may have been restarted less than a minute ago, or Heroku no longer has the line.
+
+### Backups
+
+On 16 December 2026 the database was on Heroku's `essential-0` plan, with no backups and no schedule for making them. To see how it is now:
+
+```sh
+heroku pg:info -a govuk-business-funding-data
+heroku pg:backups -a govuk-business-funding-data
+heroku pg:backups:schedules -a govuk-business-funding-data
+```
+
+**Without a backup, a change made through this API cannot be recovered if the database is lost.** Until schemes are changed through this API, they can be copied again from the TypeScript API. Decide how to back up the database before any key can change schemes on Heroku.
+
+A backup holds the same work email addresses as the history, for as long as it is kept. On this plan, [Heroku keeps](https://devcenter.heroku.com/articles/heroku-postgres-backups):
+
+- backups made on a schedule: daily ones for 7 days, and one weekly
+- backups made by hand: the latest 5, however old they are. One can outlast the two years, so delete it when it is no longer needed, with `heroku pg:backups:delete <backup> -a govuk-business-funding-data`.
+
+Heroku stores both kinds in the United States, wherever the database is.
+
+Heroku also keeps copies of its own, which it calls continuous protection. On this plan we cannot restore from them, and Heroku does not say how long it keeps them.
+
+Restoring a backup brings back any address that was removed after it was made. The API removes it again about a minute after it starts, or within six hours if it is already running.
+
 ## When something is wrong
 
 ### Every request gets status 401
@@ -132,6 +167,8 @@ It also stops if `TOKEN_WRITE_KEYS` has anything that is not a fingerprint, or t
 
 - For the fingerprint of a key the API does not have, `scripts/public-keys.sh stop-write <fingerprint>` takes it out.
 - For anything else, including a setting with only commas in it, empty the setting with `heroku config:unset TOKEN_WRITE_KEYS -a govuk-business-funding-data`. Then run `scripts/public-keys.sh allow-write <fingerprint>` for each key that should carry the write role. The script never shows a value that is not a fingerprint, in case it is secret. If it was a token or a key, treat it as leaked and replace it.
+
+It also stops if `PERSONAL_DATA_KEPT_FOR` is empty, is not a length of time or is less than a month, and so does the release step. To go back to two years, remove the setting with `heroku config:unset PERSONAL_DATA_KEPT_FOR -a govuk-business-funding-data`.
 
 Heroku stops the API if it has not started listening within 60 seconds. Migrations run in the release step, not as the API starts, so they do not count towards that limit.
 

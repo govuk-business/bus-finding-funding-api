@@ -18,6 +18,13 @@ funding-data:
     write-keys: ${TOKEN_WRITE_KEYS:}
     issuer: ${TOKEN_ISSUER:govuk-business}
     audience: ${TOKEN_AUDIENCE:funding-data-api}
+  personal-data:
+    # How long the history of a scheme says who made each change, and who last checked the scheme. Two years. What is
+    # removed cannot be put back.
+    kept-for: ${PERSONAL_DATA_KEPT_FOR:P2Y}
+    # How long after the API starts it is first removed, and how long between each time after that.
+    first-removal-after: 1m
+    removed-every: 6h
 
 spring:
   application:

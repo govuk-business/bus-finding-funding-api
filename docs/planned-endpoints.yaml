@@ -1759,7 +1759,7 @@ components:
           - string
           - 'null'
           format: email
-          description: The work email address sent in `X-Changed-By`. Left out for `loaded`.
+          description: The work email address sent in `X-Changed-By`. Left out for `loaded`, and once it has been removed, two years after the change.
           example: sam.jones@dsit.gov.uk
         changeSetId:
           type:
@@ -1776,7 +1776,7 @@ components:
           type:
           - string
           - 'null'
-          description: Who last checked the details with the provider, after this change.
+          description: Who last checked the details with the provider, after this change. Left out once it has been removed, two years after the change.
         scheme:
           type: object
           additionalProperties: true
