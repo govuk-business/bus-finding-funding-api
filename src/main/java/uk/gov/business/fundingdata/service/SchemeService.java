@@ -49,12 +49,22 @@ public class SchemeService {
         if (!unknownTypes.isEmpty()) {
             throw new InvalidTypeException(unknownTypes);
         }
+        refuseNullCharacter("sector", sectors);
+        refuseNullCharacter("purpose", purposes);
 
         List<SchemeRow> rows = schemeRepository.findAll(types, sectors, purposes);
         return new SchemeList(
                 rows.stream().anyMatch(SchemeRow::example),
                 rows.size(),
                 rows.stream().map(SchemeRow::scheme).toList());
+    }
+
+    // The database cannot hold this character, so it would refuse the query, and the API would report a failure of its
+    // own. Any other value that is not a sector or a purpose matches only the schemes that are open to all.
+    private static void refuseNullCharacter(String filter, List<String> values) {
+        if (values.stream().anyMatch(value -> value.indexOf('\0') >= 0)) {
+            throw new InvalidFilterException(filter + " has a character that is not allowed");
+        }
     }
 
     /** A scheme, and the version it is at. */

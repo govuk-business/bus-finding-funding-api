@@ -4,16 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.secondKey;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.token;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.reactive.server.WebTestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.constants.Roles;
@@ -108,6 +113,27 @@ class SchemeResourceTest extends IntegrationTestBase {
                 expectProblem(get("/v1/schemes?type=loan,grant"), 400, "Invalid type")
                         .jsonPath("detail")
                         .isEqualTo("type must be one of loan, grant, equity. Not recognised: loan,grant");
+            }
+
+            // The database cannot hold this character. Sent on, it would be reported as a failure of the API.
+            @ParameterizedTest
+            @CsvSource({
+                "sector=a%00b, sector",
+                "purpose=a%00b, purpose",
+                "sector=%00, sector",
+                "sector=manufacturing&sector=a%00b, sector",
+                "type=loan&sector=manufacturing&purpose=equipment&purpose=%00equipment, purpose"
+            })
+            void filterWithNullCharacterIsRefused(String query, String filter) {
+                expectProblem(getEncoded("/v1/schemes?" + query), 400, "Invalid filter")
+                        .jsonPath("detail")
+                        .isEqualTo(filter + " has a character that is not allowed");
+            }
+
+            @ParameterizedTest
+            @ValueSource(strings = {"/v1/schemes/a%00b", "/v1/schemes/a%00b/history", "/v1/schemes?type=a%00b"})
+            void nullCharacterAnywhereElseIsNotFailureOfTheApi(String address) {
+                getEncoded(address).expectStatus().isBadRequest();
             }
 
             @Test
@@ -418,6 +444,15 @@ class SchemeResourceTest extends IntegrationTestBase {
                         .isEmpty();
             }
         }
+    }
+
+    // For an address that is already encoded, which get() would encode again. The write role is for the history.
+    private WebTestClient.ResponseSpec getEncoded(String address) {
+        return webTestClient
+                .get()
+                .uri(builder -> URI.create(builder.build() + address))
+                .headers(setAuthorisation(Roles.WRITE))
+                .exchange();
     }
 
     // The identifiers of the schemes a list request returns.
