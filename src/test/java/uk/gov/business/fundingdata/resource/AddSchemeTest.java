@@ -42,7 +42,10 @@ class AddSchemeTest extends IntegrationTestBase {
 
     private static final String PERSON = "sam.jones@dsit.gov.uk";
 
-    // Every property a loan can have, with its lists in the order they are published.
+    private static final String BY_HAND = "{\"kind\": \"entered-by-hand\"}";
+
+    // Every published property a loan can have, with its lists in the order they are published. send() adds the
+    // origin, which must be sent and is not published.
     private static final String LOAN = """
             {
               "id": "new-loan",
@@ -279,6 +282,37 @@ class AddSchemeTest extends IntegrationTestBase {
                     wrong("eligibility", statements(101), "/eligibility", "too-many"),
                     wrong("sourceType", "\"magic\"", "/sourceType", "not-on-list"),
                     wrong("checkedBy", "\"\"", "/checkedBy", "empty"),
+                    wrong("origin", "null", "/origin", "required"),
+                    wrong("origin", "\"workbook\"", "/origin", "wrong-type"),
+                    wrong("origin", "{}", "/origin/kind", "required"),
+                    wrong("origin", "{\"kind\": \"magic\", \"reference\": \"a\"}", "/origin/kind", "not-on-list"),
+                    wrong("origin", "{\"kind\": \"workbook\"}", "/origin/reference", "required"),
+                    wrong("origin", "{\"kind\": \"validator\", \"reference\": \" \"}", "/origin/reference", "empty"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"" + "a".repeat(501) + "\"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"entered-by-hand\", \"reference\": \"a\"}",
+                            "/origin/reference",
+                            "unknown-property"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"entered-by-hand\", \"reference\": null}",
+                            "/origin/reference",
+                            "unknown-property"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook \"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"entered-by-hand\", \"page\": \"a\"}",
+                            "/origin/page",
+                            "unknown-property"),
                     wrong("whoCanAply", "\"Anyone\"", "/whoCanAply", "unknown-property"),
                     wrong("a/b~c", "null", "/a~1b~0c", "unknown-property"));
         }
@@ -327,7 +361,8 @@ class AddSchemeTest extends IntegrationTestBase {
                                     "url",
                                     "status",
                                     "checkedOn",
-                                    "eligibility")
+                                    "eligibility",
+                                    "origin")
                             .map(name -> tuple("/" + name, "required"))
                             .toArray(Tuple[]::new));
         }
@@ -582,6 +617,37 @@ class AddSchemeTest extends IntegrationTestBase {
         }
 
         @Test
+        void eachKindOfOriginIsSavedAndNotShown() {
+            // 500 characters, each of which Java counts as two
+            var longest = "😀".repeat(500);
+            for (var origin : List.of(
+                    "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\"}",
+                    "{\"kind\": \"validator\", \"reference\": \"https://www.example.com/a page\"}",
+                    "{\"kind\": \"validator\", \"reference\": \"" + longest + "\"}",
+                    BY_HAND)) {
+                var scheme = object(SMALLEST);
+                var sent = object(origin);
+                scheme.set("origin", sent);
+
+                send(scheme.toString()).expectStatus().isCreated().expectBody().json(SMALLEST, JsonCompareMode.STRICT);
+
+                assertThat(published("new-grant")).isEqualTo(object(SMALLEST));
+                var held = jdbcClient
+                        .sql("select origin_kind, origin_reference from schemes where id = 'new-grant'")
+                        .query()
+                        .singleRow();
+                assertThat(held).containsEntry("origin_kind", sent.get("kind").asString());
+                assertThat(held)
+                        .containsEntry(
+                                "origin_reference",
+                                sent.hasNonNull("reference")
+                                        ? sent.get("reference").asString()
+                                        : null);
+                jdbcClient.sql("delete from schemes where id = 'new-grant'").update();
+            }
+        }
+
+        @Test
         void whoAddedTheSchemeIsRecordedWithTheSchemeAsPublished() {
             var token = token().roles(Roles.WRITE)
                     .client("funding-admin")
@@ -631,8 +697,17 @@ class AddSchemeTest extends IntegrationTestBase {
                 .uri("/v1/schemes")
                 .headers(headers)
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(body)
+                .bodyValue(withOrigin(body))
                 .exchange();
+    }
+
+    // Adds an origin, unless the test sends one itself or sends something that is not a scheme. The rest is sent
+    // exactly as it was written, because some tests send text that cannot be read.
+    private static String withOrigin(String body) {
+        if (!body.startsWith("{") || body.equals("{}") || body.contains("\"origin\"")) {
+            return body;
+        }
+        return "{\"origin\": " + BY_HAND + "," + body.substring(1);
     }
 
     private List<Error> errors(WebTestClient.ResponseSpec response) {

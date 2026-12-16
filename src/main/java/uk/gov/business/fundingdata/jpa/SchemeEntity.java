@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import org.hibernate.annotations.ListIndexBase;
 import org.jspecify.annotations.Nullable;
+import uk.gov.business.fundingdata.dto.Origin;
 import uk.gov.business.fundingdata.dto.Scheme;
 
 /**
@@ -50,6 +51,8 @@ public class SchemeEntity {
     private @Nullable LocalDate statusCheckedOn;
     private @Nullable String replacedBy;
     private @Nullable String nextRound;
+    private String originKind;
+    private @Nullable String originReference;
     private @Nullable String sourceType;
     private LocalDate checkedOn;
     private @Nullable String checkedBy;
@@ -135,11 +138,16 @@ public class SchemeEntity {
     /**
      * @param scheme the scheme in the published format
      * @param areaCodes the codes of its areas, which the published format gives partly by name
+     * @param origin where it came from, which is not published
      * @param sourceType how it was found, which is not published
      * @param checkedBy who last checked its details, which is not published
      */
     public SchemeEntity(
-            Scheme scheme, Collection<String> areaCodes, @Nullable String sourceType, @Nullable String checkedBy) {
+            Scheme scheme,
+            Collection<String> areaCodes,
+            Origin origin,
+            @Nullable String sourceType,
+            @Nullable String checkedBy) {
         this.id = scheme.id();
         this.type = scheme.type();
         this.name = scheme.name();
@@ -152,6 +160,8 @@ public class SchemeEntity {
         this.statusCheckedOn = scheme.statusCheckedOn();
         this.replacedBy = scheme.replacedBy();
         this.nextRound = scheme.nextRound();
+        this.originKind = origin.kind();
+        this.originReference = origin.reference();
         this.sourceType = sourceType;
         this.checkedOn = scheme.checkedOn();
         this.checkedBy = checkedBy;

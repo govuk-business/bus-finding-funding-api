@@ -96,6 +96,7 @@ erDiagram
 ```
 
 - **`schemes`** holds what every scheme has: its name, provider, summary, status, amounts and dates.
+- **Where a scheme came from** is in the `origin_kind` and `origin_reference` columns of `schemes`: a workbook, the validator or a person who typed it in, and the source's own reference. It is not published. `GET /v1/scheme-origins` gives it to a client with the write role. By default a row has the One Platform workbook as its origin, for schemes loaded by `scripts/copy-schemes.sh`. The API always gives one. The columns are not the same as `source_type`, which says how a scheme was found.
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
@@ -108,7 +109,7 @@ The tables are created by the Flyway files in `src/main/resources/db/migration`.
 
 The history holds the work email address of each person who changed a scheme.
 
-The name of whoever last checked a scheme with its provider (`checkedBy`) is free text, so it could be a person's name too. It is empty for every scheme that came from the workbook. It is held with the scheme and in the history, and is not published.
+The name of whoever last checked a scheme with its provider (`checkedBy`) is free text, so it could be a person's name too. It is empty for every scheme that came from the workbook. It is held with the scheme and in the history. It is not in the published format, and only a client with the write role can read it.
 
 - **Why the address is held:** to show who approved what was published.
 - **Who can see it:** a service whose token has the write role, and anyone who can read the database. It is never written to the logs.
@@ -210,7 +211,7 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- Changing and closing a scheme, where it came from, and sending several changes together (FF-234, FF-236 and FF-237).
+- Changing and closing a scheme, and sending several changes together (FF-234 and FF-237).
 - The import of the One Platform schema workbook.
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

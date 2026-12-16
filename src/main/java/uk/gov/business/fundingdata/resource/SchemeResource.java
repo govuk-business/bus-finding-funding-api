@@ -55,7 +55,7 @@ public class SchemeResource {
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
 
     private static final String ADD_DESCRIPTION = """
-            Adds a new scheme. Send the whole scheme in the format the API publishes.
+            Adds a new scheme. Send the whole scheme in the format the API publishes, with its `origin`.
 
             Every rule is checked before anything is saved, and every problem is reported in one response. The rules are:
 
@@ -67,6 +67,7 @@ public class SchemeResource {
             - `reviewBy` is not before `checkedOn`.
             - `replacedBy` names another scheme that exists.
             - `eligibility` has at least one statement, and no more than 100.
+            - `origin` says where the scheme came from: a `workbook` or the `validator`, with a `reference` of at most 500 characters that does not begin or end with a space, or `entered-by-hand`, without one.
             - Text values are not empty or only spaces, no list holds the same value twice, and no property is sent that the API does not recognise.
             - `areas.countries` and `areas.regions` are given by name, and `areas.localAuthorities` by the code of a district or unitary authority, as they are published. To cover a whole county, list its districts: `GET /v1/lists` gives the districts in each county.
 

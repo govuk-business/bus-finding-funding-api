@@ -123,11 +123,16 @@ Content-Type: application/json
   "url": "https://www.example.com/grant",
   "status": "open",
   "checkedOn": "2026-12-15",
-  "eligibility": ["Based in the United Kingdom"]
+  "eligibility": ["Based in the United Kingdom"],
+  "origin": { "kind": "entered-by-hand" }
 }
 
 ### The history of that scheme, newest version first. Needs the same token
 GET {{baseUrl}}/v1/schemes/my-test-grant/history
+Authorization: Bearer {{token}}
+
+### The schemes that came from the workbook. Needs the same token
+GET {{baseUrl}}/v1/scheme-origins?kind=workbook&reference=one-platform-workbook
 Authorization: Bearer {{token}}
 
 ### A scheme with several problems: status 400 and a list of them. Needs the same token

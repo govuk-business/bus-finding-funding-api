@@ -17,6 +17,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ApiException;
+import uk.gov.business.fundingdata.service.InvalidFilterException;
 import uk.gov.business.fundingdata.service.InvalidSchemeException;
 import uk.gov.business.fundingdata.service.InvalidTypeException;
 import uk.gov.business.fundingdata.service.PersonNotGivenException;
@@ -46,6 +47,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<?> handleApiException(ApiException e) {
         return switch (e) {
             case UnknownFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Unknown filter", e.getMessage());
+            case InvalidFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid filter", e.getMessage());
             case InvalidTypeException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid type", e.getMessage());
             case InvalidSchemeException invalid -> problems(invalid);
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());

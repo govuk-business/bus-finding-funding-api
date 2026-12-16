@@ -18,7 +18,7 @@ class SchemeHistoryAtOneMomentTest extends IntegrationTestBase {
     private static final String GRANT = """
             {"id": "just-added", "type": "grant", "name": "Just added", "provider": "Example",
              "summary": "Example", "url": "https://www.example.com", "status": "open", "checkedOn": "2026-12-15",
-             "eligibility": ["Example"]}""";
+             "eligibility": ["Example"], "origin": {"kind": "entered-by-hand"}}""";
 
     @Autowired
     private SchemeService schemeService;

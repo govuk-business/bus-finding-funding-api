@@ -87,8 +87,12 @@ public class SchemeService {
             throw new SchemeExistsException(id);
         }
         try {
-            schemeWriter.add(
-                    new SchemeEntity(checked.scheme(), checked.areaCodes(), checked.sourceType(), checked.checkedBy()));
+            schemeWriter.add(new SchemeEntity(
+                    checked.scheme(),
+                    checked.areaCodes(),
+                    checked.origin(),
+                    checked.sourceType(),
+                    checked.checkedBy()));
         } catch (DuplicateKeyException e) {
             // Another request added a scheme with the same ID after the check above.
             throw new SchemeExistsException(id);

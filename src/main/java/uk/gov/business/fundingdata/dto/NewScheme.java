@@ -1,5 +1,7 @@
 package uk.gov.business.fundingdata.dto;
 
+import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
 
@@ -11,6 +13,8 @@ import org.jspecify.annotations.Nullable;
         description = "A scheme to add. The published format, with what the API holds but does not publish.",
         allOf = Scheme.class)
 public record NewScheme(
+        @Schema(requiredMode = REQUIRED) Origin origin,
+
         @Schema(
                 // Said here because the setting that adds it for Scheme does not reach a schema made of others
                 types = {"string", "null"},

@@ -108,7 +108,7 @@ Then revert the change on `main`, or the next deploy brings it back.
 
 ### Copy schemes from the TypeScript API
 
-`scripts/copy-schemes.sh` replaces the schemes in one database with those in another. See the [README](../README.md#funding-data). It refuses to copy from a database with no schemes. It records each scheme it adds or changes in the history. Any scheme added through this API is lost, so do not run it on Heroku once schemes are added there.
+`scripts/copy-schemes.sh` replaces the schemes in one database with those in another. See the [README](../README.md#funding-data). It refuses to copy from a database with no schemes. It records each scheme it adds or changes in the history, and gives every scheme the workbook as its origin. Any scheme added through this API is lost, so do not run it on Heroku once schemes are added there.
 
 ## When something is wrong
 
