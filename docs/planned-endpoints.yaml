@@ -407,7 +407,7 @@ paths:
         - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
         - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
 
-        If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change.
+        If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change. If the county has no districts left, the scheme is published with an empty `areas`. Here that does not mean the same as leaving `areas` out: sent back empty, it keeps the scheme for that county, and left out or `null`, it opens the scheme to the whole of the UK.
 
         The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).
 

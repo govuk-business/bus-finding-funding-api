@@ -85,7 +85,7 @@ A request to change a scheme, `PUT /v1/schemes/{id}`, takes the same way. It sen
 - **No change can be lost.** The service holds the scheme's row until the change is saved, so two changes to one scheme are made one after the other. The second was made from a version that is now out of date, so it is refused with status 412.
 - **The ID, the type and the origin cannot change.** The checks report an attempt to change one like any other problem.
 - **What is recorded** is found by reading the scheme before and after, in the published format. If it is the same, there is no new version.
-- **A scheme is always sent in full**, even to a client that says it already has that version. When a property is added to the published format, schemes get their new version just before the code that publishes it goes live. A client that read a scheme in between has the new version without the property, so an answer of "not modified" would leave it without.
+- **A scheme is always sent in full**, even to a client that says it already has that version. If a migration fills in a new property before the code that publishes it is live, a client that read a scheme in between has the new version without the property. An answer of "not modified" would leave it without. [Guidelines for developers](../guidelines.md#adding-an-endpoint-that-changes-data) says how to avoid that.
 
 ### The layers
 

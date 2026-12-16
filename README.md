@@ -331,7 +331,7 @@ curl -X PUT http://localhost:8080/v1/schemes/my-test-grant \
 ```
 
 - **Send everything, not only what has changed.** A published property that is left out has no value afterwards.
-- Read the scheme again before making another change. The response to a change does not give the new version.
+- Read the scheme again before making another change. The response to a change does not give the new version. A client that keeps copies must ask for the latest, with the header `Cache-Control: no-cache`, because a copy can be up to 5 minutes old.
 - If someone else has changed the scheme since it was read, the request is refused with status 412 and nothing is saved. Read the scheme again and make the change to the new copy. A request with no `If-Match` header is refused with status 428.
 - To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent` and set `statusCheckedOn`. If another scheme takes over, give its ID in `replacedBy`. A closed scheme can still be read. No scheme can be deleted.
 - The ID, the type and the origin cannot change. A loan that becomes a grant is a new scheme, and the old one is closed.

@@ -101,7 +101,7 @@ public class SchemeResource {
             - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
             - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
 
-            If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change.
+            If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change. If the county has no districts left, the scheme is published with an empty `areas`. Here that does not mean the same as leaving `areas` out: sent back empty, it keeps the scheme for that county, and left out or `null`, it opens the scheme to the whole of the UK.
 
             The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).""";
 
@@ -214,8 +214,8 @@ public class SchemeResource {
             @Parameter(hidden = true) HttpServletResponse response) {
         SchemeAtVersion scheme = schemeService.getScheme(id);
         // Not a ResponseEntity, which would make Spring answer 304 (not modified) to a client that already has this
-        // version. When a property is added to the published format, schemes get their new version just before the code
-        // that publishes it goes live. A client that read a scheme in between would never be sent the property.
+        // version. If a migration fills in a new property before the code that publishes it is live, a client that read
+        // a scheme in between would never be sent the property. The guidelines say how to avoid that.
         response.setHeader(HttpHeaders.ETAG, SchemeVersionNumber.quoted(scheme.version()));
         response.setHeader(HttpHeaders.CACHE_CONTROL, FOR_FIVE_MINUTES);
         return scheme.scheme();

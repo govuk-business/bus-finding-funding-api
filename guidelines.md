@@ -57,6 +57,8 @@ The steps above apply, and also:
 
 A property added to the published format, `Scheme`, must also be added to `SchemeChecker` and `SchemeEntity`, and to the database function `record_loaded_schemes()` in a new migration. `SchemeHistoryTest` checks the function. `AddSchemeTest` fails until `SchemeChecker` has it. Add it to the scheme in that test too, which checks it is saved and read back.
 
+If the property has values for schemes already held, use two deploys. The first adds the property, with no values. The second has the migration that fills them in. With one deploy, a scheme gets its new version a moment before the code that publishes the property is live. Anyone who read the scheme in that moment could send it back without the property, and it would be cleared.
+
 ## Changing the database
 
 - Add a new Flyway file to `src/main/resources/db/migration`, named `V<next number>__<what_it_does>.sql`. Never change one that has been merged.
