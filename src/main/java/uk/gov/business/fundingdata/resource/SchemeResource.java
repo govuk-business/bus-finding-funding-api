@@ -214,8 +214,8 @@ public class SchemeResource {
             @Parameter(hidden = true) HttpServletResponse response) {
         SchemeAtVersion scheme = schemeService.getScheme(id);
         // Not a ResponseEntity, which would make Spring answer 304 (not modified) to a client that already has this
-        // version. The version does not change when a property is added to the published format, so the client would
-        // never be sent it.
+        // version. When a property is added to the published format, schemes get their new version just before the code
+        // that publishes it goes live. A client that read a scheme in between would never be sent the property.
         response.setHeader(HttpHeaders.ETAG, SchemeVersionNumber.quoted(scheme.version()));
         response.setHeader(HttpHeaders.CACHE_CONTROL, FOR_FIVE_MINUTES);
         return scheme.scheme();

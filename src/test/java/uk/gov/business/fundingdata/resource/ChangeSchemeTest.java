@@ -441,6 +441,42 @@ class ChangeSchemeTest extends IntegrationTestBase {
                     .containsExactly("changed", "changed", "closed", "closed", "added");
         }
 
+        // It is published with empty areas, which is not the same as none: none means the whole of the United Kingdom.
+        @Test
+        void schemeForCountyWithNoDistrictsCanBeOpenedToEveryone() {
+            jdbcClient
+                    .sql("insert into areas (code, name, level) values ('E10999999', 'Nowhere', 'county')")
+                    .update();
+            try {
+                jdbcClient
+                        .sql("delete from scheme_areas where scheme_id = 'my-loan'")
+                        .update();
+                jdbcClient
+                        .sql("insert into scheme_areas (scheme_id, area_code) values ('my-loan', 'E10999999')")
+                        .update();
+                var scheme = (ObjectNode) jsonMapper.readTree(
+                        get("/v1/schemes/my-loan").expectBody().returnResult().getResponseBody());
+                assertThat(scheme.get("areas").isEmpty()).isTrue();
+
+                send("my-loan", scheme.toString(), FIRST, PERSON).expectStatus().isOk();
+                get("/v1/schemes/my-loan").expectHeader().valueEquals("ETag", FIRST);
+
+                scheme.remove("areas");
+                send("my-loan", scheme.toString(), FIRST, PERSON)
+                        .expectStatus()
+                        .isOk()
+                        .expectBody()
+                        .jsonPath("$.areas")
+                        .doesNotExist();
+                get("/v1/schemes/my-loan").expectHeader().valueEquals("ETag", "\"2\"");
+            } finally {
+                jdbcClient
+                        .sql("delete from scheme_areas where area_code = 'E10999999'")
+                        .update();
+                jdbcClient.sql("delete from areas where code = 'E10999999'").update();
+            }
+        }
+
         // Whether a scheme has changed is decided by comparing it as published, and these. If a new column is neither,
         // a change to it would be saved with no record. Add it to the comparison in SchemeService, and then here.
         @Test

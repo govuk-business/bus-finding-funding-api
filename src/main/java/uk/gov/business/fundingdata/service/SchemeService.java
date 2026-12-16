@@ -142,7 +142,10 @@ public class SchemeService {
         CheckedScheme checked = schemeChecker.checkChange(sent, held);
 
         // A county is published as its districts. If the areas are the same, a scheme held for a county stays so.
-        boolean sameAreas = areas(checked.scheme()).equals(areas(held.scheme()));
+        // No areas at all means the whole of the United Kingdom. A county with no districts is published as empty
+        // areas.
+        boolean sameAreas = (checked.scheme().areas() == null) == (held.scheme().areas() == null)
+                && areas(checked.scheme()).equals(areas(held.scheme()));
         schemeWriter.change(
                 checked.scheme(), sameAreas ? null : checked.areaCodes(), checked.sourceType(), checked.checkedBy());
 

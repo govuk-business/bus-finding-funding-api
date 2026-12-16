@@ -60,7 +60,7 @@ A property added to the published format, `Scheme`, must also be added to `Schem
 ## Changing the database
 
 - Add a new Flyway file to `src/main/resources/db/migration`, named `V<next number>__<what_it_does>.sql`. Never change one that has been merged.
-- After the migrations, `afterMigrate.sql` gives a new version to each scheme that a migration changed, or that now reads differently because a list changed. A migration does not need to record this itself.
+- After each migration, `afterEachMigrate.sql` gives a new version to each scheme that it changed, or that now reads differently because a list changed. A migration does not need to record this itself. Schemes cannot be added or changed while a migration runs, so keep it short. If it alters the table of a fixed list while someone is adding a scheme, Postgres may stop one of the two. If it stops the migration, nothing has been changed: run the deploy again.
 - A migration must still work with the code that was live before it. Add tables and columns rather than renaming or removing them.
 - If the change adds a fixed list that the code also holds as an enum, add a test to `ConstantsTableTest` that the two match.
 

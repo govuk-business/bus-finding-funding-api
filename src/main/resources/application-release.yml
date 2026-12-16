@@ -7,8 +7,7 @@ spring:
     web-application-type: none
   datasource:
     hikari:
-      # The release step runs alongside the live API, on a database plan with few connections. Flyway needs three:
-      # one each for its own table, the migrations and afterMigrate.sql.
-      maximum-pool-size: 3
+      # The release step runs alongside the live API, on a database plan with few connections.
+      maximum-pool-size: 2
   flyway:
     enabled: true

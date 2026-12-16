@@ -350,7 +350,7 @@ curl http://localhost:8080/v1/schemes/my-test-grant/history \
 - Each version says what the scheme said after the change, the kind of change, when it was made, and the service, token and person that made it.
 - It needs the write role, because it holds the work email addresses of staff.
 - A scheme that was put in the database by an import has a first version of kind `loaded`, with nobody named.
-- The example schemes from the getting started guide have no versions at first, because they are put straight into the database. They get one the next time the API is started on a laptop. To record them at once, run `select record_loaded_schemes();` in the database.
+- The example schemes from the getting started guide have no versions, because they are put straight into the database. To record them, run `select record_loaded_schemes();` in the database.
 - The history cannot be changed or removed through the API.
 
 ## Where schemes came from

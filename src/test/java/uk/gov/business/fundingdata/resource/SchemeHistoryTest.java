@@ -1,9 +1,11 @@
 package uk.gov.business.fundingdata.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static uk.gov.business.fundingdata.helper.JwtAuthorisationHelper.token;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
@@ -335,12 +337,13 @@ class SchemeHistoryTest extends IntegrationTestBase {
             }
         }
 
-        // Only a list changes, so nothing but the release step would give the scheme a new version.
+        // Only a list changes, so the migration itself gives no scheme a new version.
         @Test
-        void byReleaseStepWhenMigrationChangesWhatSchemeSays(
+        void byMigrationThatChangesWhatSchemeSaysAndNoChangeCanBeSavedMeanwhile(
                 @Value("${spring.datasource.url}") String url,
                 @Value("${spring.datasource.username}") String username,
-                @Value("${spring.datasource.password}") String password) {
+                @Value("${spring.datasource.password}") String password)
+                throws SQLException {
             var ownUrl = url.replaceFirst("/funding_test\\b", "/county_change");
             assertThat(ownUrl).isNotEqualTo(url);
             var database = new DriverManagerDataSource(ownUrl, username, password);
@@ -355,12 +358,40 @@ class SchemeHistoryTest extends IntegrationTestBase {
                 client.sql(
                                 "insert into scheme_areas (scheme_id, area_code) values ('example-growth-loan', 'E10000003')")
                         .update();
-                flyway.load().migrate();
+                client.sql("select record_loaded_schemes()")
+                        .query(Integer.class)
+                        .single();
                 assertThat(count(client, "scheme_changes")).isEqualTo(count(client, "schemes"));
 
-                flyway.locations("classpath:db/migration", "classpath:db/county-change")
-                        .load()
-                        .migrate();
+                var changesCounty = flyway.locations("classpath:db/migration", "classpath:db/county-change")
+                        .load();
+                CompletableFuture<?> migration;
+                try (var holdsMigrationUp = database.getConnection();
+                        var changesScheme = database.getConnection()) {
+                    holdsMigrationUp.createStatement().execute("select pg_advisory_lock(9000)");
+                    migration = CompletableFuture.runAsync(changesCounty::migrate);
+                    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                    while (!client.sql(
+                                    "select exists (select from pg_locks where locktype = 'advisory' and not granted)")
+                            .query(Boolean.class)
+                            .single()) {
+                        assertThat(System.nanoTime())
+                                .as("the migration should be waiting")
+                                .isLessThan(deadline);
+                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                    }
+
+                    // As SchemeWriter does before a change. The district is gone, and that is not saved yet.
+                    changesScheme.createStatement().execute("set lock_timeout = '200ms'");
+                    assertThatThrownBy(
+                                    () -> changesScheme
+                                            .createStatement()
+                                            .execute(
+                                                    "select id from schemes where id = 'example-growth-loan' for no key update"))
+                            .hasMessageContaining("lock timeout");
+                    assertThat(count(client, "scheme_changes")).isEqualTo(count(client, "schemes"));
+                }
+                migration.join();
 
                 assertThat(count(client, "scheme_changes")).isEqualTo(count(client, "schemes") + 1);
                 assertThat(client.sql(
