@@ -331,6 +331,7 @@ curl -X PUT http://localhost:8080/v1/schemes/my-test-grant \
 ```
 
 - **Send everything, not only what has changed.** A published property that is left out has no value afterwards.
+- Read the scheme again before making another change. The response to a change does not give the new version.
 - If someone else has changed the scheme since it was read, the request is refused with status 412 and nothing is saved. Read the scheme again and make the change to the new copy. A request with no `If-Match` header is refused with status 428.
 - To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent` and set `statusCheckedOn`. If another scheme takes over, give its ID in `replacedBy`. A closed scheme can still be read. No scheme can be deleted.
 - The ID, the type and the origin cannot change. A loan that becomes a grant is a new scheme, and the old one is closed.
@@ -349,7 +350,7 @@ curl http://localhost:8080/v1/schemes/my-test-grant/history \
 - Each version says what the scheme said after the change, the kind of change, when it was made, and the service, token and person that made it.
 - It needs the write role, because it holds the work email addresses of staff.
 - A scheme that was put in the database by an import has a first version of kind `loaded`, with nobody named.
-- The example schemes from the getting started guide have no versions, because they are put straight into the database. To record them, run `select record_loaded_schemes();` in the database.
+- The example schemes from the getting started guide have no versions at first, because they are put straight into the database. They get one the next time the API is started on a laptop. To record them at once, run `select record_loaded_schemes();` in the database.
 - The history cannot be changed or removed through the API.
 
 ## Where schemes came from

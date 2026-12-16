@@ -462,10 +462,8 @@ paths:
               - Based in the North West of England
       responses:
         '200':
-          description: The scheme was changed, or was already the same. The body is the scheme as it is now published.
+          description: 'The scheme was changed, or was already the same. The body is the scheme as it is now published. It has no `ETag`: read the scheme again before making another change.'
           headers:
-            ETag:
-              "$ref": "#/components/headers/ETag"
             Cache-Control:
               "$ref": "#/components/headers/NoStore"
           content:

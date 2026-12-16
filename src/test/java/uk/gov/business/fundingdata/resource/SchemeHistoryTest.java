@@ -335,6 +335,45 @@ class SchemeHistoryTest extends IntegrationTestBase {
             }
         }
 
+        // Only a list changes, so nothing but the release step would give the scheme a new version.
+        @Test
+        void byReleaseStepWhenMigrationChangesWhatSchemeSays(
+                @Value("${spring.datasource.url}") String url,
+                @Value("${spring.datasource.username}") String username,
+                @Value("${spring.datasource.password}") String password) {
+            var ownUrl = url.replaceFirst("/funding_test\\b", "/county_change");
+            assertThat(ownUrl).isNotEqualTo(url);
+            var database = new DriverManagerDataSource(ownUrl, username, password);
+            var client = JdbcClient.create(database);
+            var flyway = Flyway.configure().dataSource(database);
+            jdbcClient.sql("create database county_change").update();
+            try {
+                flyway.locations("classpath:db/migration").load().migrate();
+                new ResourceDatabasePopulator(new ClassPathResource("db/example-schemes.sql")).execute(database);
+                client.sql("delete from scheme_areas where scheme_id = 'example-growth-loan'")
+                        .update();
+                client.sql(
+                                "insert into scheme_areas (scheme_id, area_code) values ('example-growth-loan', 'E10000003')")
+                        .update();
+                flyway.load().migrate();
+                assertThat(count(client, "scheme_changes")).isEqualTo(count(client, "schemes"));
+
+                flyway.locations("classpath:db/migration", "classpath:db/county-change")
+                        .load()
+                        .migrate();
+
+                assertThat(count(client, "scheme_changes")).isEqualTo(count(client, "schemes") + 1);
+                assertThat(client.sql(
+                                        "select json_array_length(scheme #> '{areas,localAuthorities}') from scheme_changes "
+                                                + "where scheme_id = 'example-growth-loan' order by id")
+                                .query(Integer.class)
+                                .list())
+                        .containsExactly(5, 4);
+            } finally {
+                jdbcClient.sql("drop database county_change with (force)").update();
+            }
+        }
+
         private long count(JdbcClient client, String from) {
             return client.sql("select count(*) from " + from).query(Long.class).single();
         }

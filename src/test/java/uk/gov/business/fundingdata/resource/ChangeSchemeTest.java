@@ -352,7 +352,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
                     .expectStatus()
                     .isOk()
                     .expectHeader()
-                    .valueEquals("ETag", "\"2\"")
+                    .doesNotExist("ETag")
                     .expectHeader()
                     .valueEquals("Cache-Control", "no-store")
                     .expectBody()
@@ -470,11 +470,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
             same.put("checkedBy", "Example checker");
 
             for (var scheme : List.of(LOAN, same.toString())) {
-                send("my-loan", scheme, FIRST, PERSON)
-                        .expectStatus()
-                        .isOk()
-                        .expectHeader()
-                        .valueEquals("ETag", FIRST);
+                send("my-loan", scheme, FIRST, PERSON).expectStatus().isOk();
             }
 
             assertNothingChanged();
@@ -491,11 +487,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
 
             for (var id : ids) {
                 var scheme = read(id);
-                send(id, scheme.toString(), "\"0\"", PERSON)
-                        .expectStatus()
-                        .isOk()
-                        .expectHeader()
-                        .valueEquals("ETag", "\"0\"");
+                send(id, scheme.toString(), "\"0\"", PERSON).expectStatus().isOk();
                 assertThat(read(id)).isEqualTo(scheme);
             }
             assertThat(changes()).hasSize(1);
@@ -562,9 +554,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
 
             send("example-growth-loan", scheme.put("name", "Another name").toString(), "\"0\"", PERSON)
                     .expectStatus()
-                    .isOk()
-                    .expectHeader()
-                    .valueEquals("ETag", FIRST);
+                    .isOk();
 
             assertThat(jdbcClient
                             .sql("select example from schemes where id = 'example-growth-loan'")
@@ -605,11 +595,8 @@ class ChangeSchemeTest extends IntegrationTestBase {
     }
 
     private void change(String scheme, int version) {
-        send("my-loan", scheme, "\"" + version + "\"", PERSON)
-                .expectStatus()
-                .isOk()
-                .expectHeader()
-                .valueEquals("ETag", "\"" + (version + 1) + "\"");
+        send("my-loan", scheme, "\"" + version + "\"", PERSON).expectStatus().isOk();
+        get("/v1/schemes/my-loan").expectHeader().valueEquals("ETag", "\"" + (version + 1) + "\"");
     }
 
     private WebTestClient.ResponseSpec send(String id, String body, @Nullable String ifMatch, @Nullable String person) {
@@ -636,6 +623,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
     }
 
     private void assertNothingChanged() {
+        get("/v1/schemes/my-loan").expectHeader().valueEquals("ETag", FIRST);
         assertThat(published()).isEqualTo(object(LOAN));
         assertThat(changes()).hasSize(1);
     }

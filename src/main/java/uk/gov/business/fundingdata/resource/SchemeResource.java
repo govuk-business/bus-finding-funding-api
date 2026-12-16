@@ -239,12 +239,7 @@ public class SchemeResource {
                         responseCode = "200",
                         description =
                                 "The scheme was changed, or was already the same. The body is the scheme as it is "
-                                        + "now published.",
-                        headers =
-                                @Header(
-                                        name = HttpHeaders.ETAG,
-                                        description = ETAG_DESCRIPTION,
-                                        schema = @Schema(type = "string", example = "\"5\""))),
+                                        + "now published. It has no `ETag`: read the scheme again before making another change."),
                 @ApiResponse(
                         responseCode = "400",
                         description =
@@ -305,10 +300,9 @@ public class SchemeResource {
         var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
         int version = SchemeVersionNumber.from(ifMatch);
         SchemeAtVersion changed = schemeService.changeScheme(id, version, scheme, changedBy);
-        return ResponseEntity.ok()
-                .eTag(SchemeVersionNumber.quoted(changed.version()))
-                .cacheControl(CacheControl.noStore())
-                .body(changed.scheme());
+        // With no ETag. The HTTP standard (RFC 9110, section 9.3.4) allows one only if what was sent was saved exactly
+        // as it was, and lists are put in order. A client reads the scheme again before it makes another change.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(changed.scheme());
     }
 
     @GetMapping("/{id}/history")
