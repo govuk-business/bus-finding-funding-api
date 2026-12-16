@@ -85,6 +85,8 @@ You should see 11 example schemes as JSON. Try these as well:
 
 The documentation page is at http://localhost:8080/docs. To try an endpoint there, choose **Authorize** and paste in a token. `scripts/local-token.sh --copy` puts one on the clipboard.
 
+This token can only read. To add or change schemes, see [Get a local token with the write role](../README.md#get-a-local-token-with-the-write-role).
+
 To look at the database directly:
 
 ```sh

@@ -87,7 +87,7 @@ The role is written into a token by whoever signs it, and every developer who ca
 - `TOKEN_WRITE_KEYS` lists those keys, by fingerprint. With none on the list, no token can change a scheme.
 - A token that carries the write role and is signed with any other key is refused altogether, with status 401, "Token not recognised". The API logs the attempt, with the key's fingerprint, the client and the token's identifier.
 - On Heroku the only key on the list is the one that signs the staff website's token. No developer's key is ever added. A developer's key can still read.
-- There is no setting that turns this off. To change schemes on your own laptop, put your local key on the list: see [Run it locally](#run-it-locally).
+- There is no setting that turns this off. To change schemes on your own laptop, put your local key on the list: see [Get a local token with the write role](#get-a-local-token-with-the-write-role).
 
 The reasons are in [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052), decision 10.
 
@@ -250,13 +250,7 @@ curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8080/
 
 `scripts/local-token.sh` makes a key pair the first time, issues a token that lasts a day, and saves it for the requests in the `http` folder, which IntelliJ's HTTP Client runs. See [http/README.md](http/README.md).
 
-A token made this way can read. For one that can also change schemes, start the API with your local key on its list of write keys, and ask for the write role:
-
-```sh
-export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"
-./gradlew bootRun --args='--spring.profiles.active=dev'
-scripts/local-token.sh --write
-```
+A token made this way can only read. To add or change schemes, see [Get a local token with the write role](#get-a-local-token-with-the-write-role).
 
 - `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so it can run alongside the TypeScript API's database. It keeps its data when it is stopped.
 - The `dev` profile runs the migrations when the API starts and connects to the local database without encryption.
@@ -270,9 +264,48 @@ If you do not have Java 25, either use [Run it in Docker](#run-it-in-docker), or
 docker run --rm -v "$PWD":/work -w /work -v gradle-cache:/home/gradle/.gradle gradle:jdk25 gradle build
 ```
 
+### Get a local token with the write role
+
+To add or change schemes on your laptop, you need a token with the role `FUNDING_DATA__RW`. The API accepts that role only from a key on its list of write keys, so it must be started with your local key on that list.
+
+1. If the API is running, stop it. It reads its keys only when it starts.
+2. Start it with your key on both lists. This uses the key pair that `scripts/create-key.sh` made:
+
+   ```sh
+   export TOKEN_PUBLIC_KEY="$(cat local/token-public.pem)"
+   export TOKEN_WRITE_KEYS="$(scripts/public-keys.sh fingerprint local/token-public.pem)"
+   ./gradlew bootRun --args='--spring.profiles.active=dev'
+   ```
+
+   If you run the API [in Docker](#run-it-in-docker), run the same two `export` lines, then `docker compose --profile app up --build`.
+
+3. In a second terminal, in the same folder, get the token:
+
+   ```sh
+   scripts/local-token.sh --write
+   ```
+
+   It prints the token, which lasts a day, and saves it for the requests in the `http` folder. Add `--copy` to put it on the clipboard as well, for the **Authorize** button at http://localhost:8080/docs.
+
+4. Check that it works. Only a token with the write role can read this address:
+
+   ```sh
+   curl -i -H "Authorization: Bearer $(scripts/local-token.sh --write)" http://localhost:8080/v1/scheme-origins
+   ```
+
+| Status | What it means |
+| ------ | ------------- |
+| 200 | The token has the write role, and the API accepts it |
+| 401, "Token not recognised" | The API was started without your key on one of the lists. Go back to step 1 |
+| 403 | The token can only read. Get one with `--write` |
+
+Running `scripts/local-token.sh` without `--write` replaces the token saved for the `http` folder with one that can only read.
+
+This works only for the API on your laptop. On Heroku a developer's key can read and cannot change anything: see [The write role](#the-write-role).
+
 ## Add a scheme
 
-With the API running locally and a token with the write role, as above, send the whole scheme in the format the API publishes:
+With the API running locally and [a token with the write role](#get-a-local-token-with-the-write-role), send the whole scheme in the format the API publishes:
 
 ```sh
 curl -X POST http://localhost:8080/v1/schemes \

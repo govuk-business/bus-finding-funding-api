@@ -10,6 +10,8 @@
    scripts/local-token.sh
    ```
 
+   To add or change schemes on your laptop, use `scripts/local-token.sh --write`. The API must first be started with your key on its list of write keys: see "Get a local token with the write role" in the README.
+
    For the API on Heroku, once your public key is on it (see "Call the API on Heroku from the command line" in the README):
 
    ```sh
