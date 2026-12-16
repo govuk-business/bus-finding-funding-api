@@ -71,7 +71,7 @@ public class SchemeResource {
             - Text values are not empty or only spaces, no list holds the same value twice, and no property is sent that the API does not recognise.
             - `areas.countries` and `areas.regions` are given by name, and `areas.localAuthorities` by the code of a district or unitary authority, as they are published. To cover a whole county, list its districts: `GET /v1/lists` gives the districts in each county.
 
-            A scheme that passes these checks, but has an ID that is already used, is refused with 409.
+            A scheme that passes these checks, but has an ID that is already used, is refused with 409. So is one with the ID of a scheme that is no longer held, because its history is kept.
 
             A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
 
@@ -243,7 +243,8 @@ public class SchemeResource {
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
                         responseCode = "409",
-                        description = "The scheme passes every check, but its ID is already used. Nothing was saved.",
+                        description = "The scheme passes every check, but its ID is already used, or was used by a "
+                                + "scheme that is no longer held. Nothing was saved.",
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
                         responseCode = "415",

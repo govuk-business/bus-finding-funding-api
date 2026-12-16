@@ -294,6 +294,11 @@ class SchemeChecker {
             origin.has("reference");
         } else if (kind.hasReference()) {
             reference = reference(origin);
+        } else if (origin.has("reference")) {
+            origin.problem(
+                    "reference",
+                    "only-for-type",
+                    "reference is only for an origin of kind workbook or validator, and this one is " + code);
         }
         origin.refuseOthers();
         return code == null ? null : new Origin(code, reference);
@@ -311,10 +316,15 @@ class SchemeChecker {
                     "reference must be at most %d characters".formatted(Origin.LONGEST_REFERENCE));
         }
         // References are matched exactly, so one with a space after it would be taken as another source.
-        if (!reference.equals(reference.strip())) {
+        // The space that does not break a line is common in text copied from a workbook, and strip() leaves it.
+        if (isSpace(reference.codePointAt(0)) || isSpace(reference.codePointBefore(reference.length()))) {
             origin.problem("reference", "pattern", "reference must not begin or end with a space");
         }
         return reference;
+    }
+
+    private static boolean isSpace(int character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character);
     }
 
     private static void checkDetailsAreForType(SentProperties properties, @Nullable String type) {

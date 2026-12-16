@@ -222,7 +222,10 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .isEqualTo(500);
         }
         assertThat(strings(schemas.at("/HandOrigin/required"))).containsExactly("kind");
-        assertThat(schemas.at("/HandOrigin/properties").propertyNames()).containsExactly("kind");
+        // It has no reference, and null means the same as leaving it out
+        assertThat(schemas.at("/HandOrigin/properties").propertyNames()).containsExactlyInAnyOrder("kind", "reference");
+        assertThat(schemas.at("/HandOrigin/properties/reference/type").asString())
+                .isEqualTo("null");
 
         // It must be sent, and is not published
         assertThat(strings(schemas.at("/NewScheme/required"))).containsExactly("origin");

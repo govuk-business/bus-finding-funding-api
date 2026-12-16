@@ -297,12 +297,17 @@ class AddSchemeTest extends IntegrationTestBase {
                             "origin",
                             "{\"kind\": \"entered-by-hand\", \"reference\": \"a\"}",
                             "/origin/reference",
-                            "unknown-property"),
+                            "only-for-type"),
                     wrong(
                             "origin",
-                            "{\"kind\": \"entered-by-hand\", \"reference\": null}",
+                            "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\\u00a0\"}",
                             "/origin/reference",
-                            "unknown-property"),
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"\\u2007one-platform-workbook\"}",
+                            "/origin/reference",
+                            "pattern"),
                     wrong(
                             "origin",
                             "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook \"}",
@@ -400,6 +405,23 @@ class AddSchemeTest extends IntegrationTestBase {
 
             assertThat(published("example-growth-loan")).isEqualTo(before);
             assertNothingSaved();
+        }
+
+        // A copy removes a scheme that is not in its source, and keeps its history.
+        @Test
+        void identifierOfSchemeThatIsNoLongerHeldIsRefusedAndItsHistoryIsUnchanged() {
+            send(LOAN).expectStatus().isCreated();
+            jdbcClient.sql("delete from schemes where id = 'new-loan'").update();
+            var before = changes();
+            assertThat(before).hasSize(1);
+
+            expectProblem(send(LOAN), 409, "Identifier already used")
+                    .jsonPath("detail")
+                    .isEqualTo("The identifier new-loan was used by a scheme that is no longer held. "
+                            + "Use a different one. Nothing was saved");
+
+            assertThat(changes()).isEqualTo(before);
+            get("/v1/schemes/new-loan").expectStatus().isNotFound();
         }
 
         // The other request has saved its scheme but not finished, so this one cannot see it when it looks. The
@@ -624,6 +646,7 @@ class AddSchemeTest extends IntegrationTestBase {
                     "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\"}",
                     "{\"kind\": \"validator\", \"reference\": \"https://www.example.com/a page\"}",
                     "{\"kind\": \"validator\", \"reference\": \"" + longest + "\"}",
+                    "{\"kind\": \"entered-by-hand\", \"reference\": null}",
                     BY_HAND)) {
                 var scheme = object(SMALLEST);
                 var sent = object(origin);
@@ -644,6 +667,9 @@ class AddSchemeTest extends IntegrationTestBase {
                                         ? sent.get("reference").asString()
                                         : null);
                 jdbcClient.sql("delete from schemes where id = 'new-grant'").update();
+                jdbcClient
+                        .sql("delete from scheme_changes where scheme_id = 'new-grant'")
+                        .update();
             }
         }
 

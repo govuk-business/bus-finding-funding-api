@@ -74,7 +74,7 @@ A request to add a scheme, `POST /v1/schemes`, passes through the same layers, w
 3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules are those of the TypeScript API's import.
 4. **The service** saves the scheme, reads it back in the published format, and records the change. All of that is one transaction: if any part fails, nothing is saved.
 
-If two requests add the same ID at the same moment, the database lets only one through, and the other gets status 409.
+If two requests add the same ID at the same moment, the database lets only one through, and the other gets status 409. An ID that was used by a scheme that is no longer held is refused too, because the history of that scheme is kept and the two would be mixed.
 
 These are the layers in [Guidelines for developers](../guidelines.md#layers). The package names, and much of the structure, follow the Ministry of Justice's HMPPS services.
 

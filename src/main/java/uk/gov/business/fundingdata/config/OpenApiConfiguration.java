@@ -118,7 +118,13 @@ public class OpenApiConfiguration {
                                                             + "scheme's `url`. The origin stays as a record of where it was found. No space at the start or end.")
                                             .example("https://www.example.org/growth-loan"))
                             .addRequiredItem("reference"));
-            schemas.put("HandOrigin", origin(OriginKind.ENTERED_BY_HAND, "Typed into the Funding admin."));
+            schemas.put(
+                    "HandOrigin",
+                    origin(OriginKind.ENTERED_BY_HAND, "Typed into the Funding admin.")
+                            .addProperty(
+                                    "reference",
+                                    ofType("null")
+                                            .description("There is none. `null` means the same as leaving it out.")));
 
             var kinds = new Discriminator().propertyName("kind");
             var origin = new JsonSchema()

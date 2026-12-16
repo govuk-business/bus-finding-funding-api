@@ -31,6 +31,15 @@ public class SchemeHistoryRepository {
                 jsonMapper.readerForMapOf(Object.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
 
+    /** Whether any change to a scheme with this identifier has been recorded, even if it is no longer held. */
+    public boolean exists(String id) {
+        return jdbcClient
+                .sql("select exists (select 1 from scheme_changes where scheme_id = :id)")
+                .param("id", id)
+                .query(Boolean.class)
+                .single();
+    }
+
     /** Every version of a scheme, newest first. Empty if no change to it has been recorded. */
     public List<SchemeVersion> findVersions(String id) {
         return jdbcClient

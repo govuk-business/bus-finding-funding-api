@@ -86,6 +86,10 @@ public class SchemeService {
         if (schemeRepository.exists(id)) {
             throw new SchemeExistsException(id);
         }
+        // A copy removes a scheme and keeps its history. Another scheme with the same ID would continue that history.
+        if (historyRepository.exists(id)) {
+            throw new IdentifierUsedException(id);
+        }
         try {
             schemeWriter.add(new SchemeEntity(
                     checked.scheme(),
