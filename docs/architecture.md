@@ -8,7 +8,7 @@ GOV.UK Business is building Find funding, a website where a business answers a f
 
 This API holds the funding schemes and publishes them as JSON. Find funding is its only client today. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
 
-It is a prototype. Schemes can be read, and added one at a time. Changing and closing them are being built: see [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how they will look.
+It is a prototype. Schemes can be read, and added, changed and closed one at a time. Sending several changes as one set is still to be built: see [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how it will look.
 
 ```mermaid
 flowchart LR
@@ -76,6 +76,19 @@ A request to add a scheme, `POST /v1/schemes`, passes through the same layers, w
 
 If two requests add the same ID at the same moment, the database lets only one through, and the other gets status 409. An ID that was used by a scheme that is no longer held is refused too, because the history of that scheme is kept and the two would be mixed.
 
+### How a scheme is changed
+
+A request to change a scheme, `PUT /v1/schemes/{id}`, takes the same way. It sends the whole scheme, and the version it was made from.
+
+- **The version** is the number of changes in the scheme's history. It is not held anywhere else, so the two cannot differ. It is sent in the `ETag` header when a scheme is read or added, and comes back in the `If-Match` header. The response to a change does not give it: the HTTP standard allows that only when what was sent is saved exactly as it was, and the API puts lists in order.
+- **A migration can change what a scheme says**, for example by changing which districts are in a county. After each migration, `db/migration/afterEachMigrate.sql` gives a new version, of kind `loaded`, to any scheme that is no longer as its history says. Schemes can be read while a migration runs, but not changed, and the new versions are saved together with the migration. So nobody can save a change made from what a scheme said before.
+- **No change can be lost.** The service holds the scheme's row until the change is saved, so two changes to one scheme are made one after the other. The second was made from a version that is now out of date, so it is refused with status 412.
+- **The ID, the type and the origin cannot change.** The checks report an attempt to change one like any other problem.
+- **What is recorded** is found by reading the scheme before and after, in the published format. If it is the same, there is no new version.
+- **A scheme is always sent in full**, even to a client that says it already has that version. If a migration fills in a new property before the code that publishes it is live, a client that read a scheme in between has the new version without the property. An answer of "not modified" would leave it without. [Guidelines for developers](../guidelines.md#adding-an-endpoint-that-changes-data) says how to avoid that.
+
+### The layers
+
 These are the layers in [Guidelines for developers](../guidelines.md#layers). The package names, and much of the structure, follow the Ministry of Justice's HMPPS services.
 
 ## The data
@@ -100,7 +113,7 @@ erDiagram
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
-- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so does `scripts/copy-schemes.sh`.
+- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so do every later migration and `scripts/copy-schemes.sh`.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
 The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
@@ -211,7 +224,7 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- Changing and closing a scheme, and sending several changes together (FF-234 and FF-237).
+- Sending several changes together (FF-237).
 - The import of the One Platform schema workbook.
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

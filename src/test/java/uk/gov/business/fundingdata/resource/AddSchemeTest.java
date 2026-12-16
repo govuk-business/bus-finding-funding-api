@@ -541,6 +541,8 @@ class AddSchemeTest extends IntegrationTestBase {
                     .expectHeader()
                     .valueEquals("Location", "/v1/schemes/new-loan")
                     .expectHeader()
+                    .valueEquals("ETag", "\"1\"")
+                    .expectHeader()
                     .valueEquals("Cache-Control", "no-store")
                     .expectHeader()
                     .contentType(MediaType.APPLICATION_JSON)

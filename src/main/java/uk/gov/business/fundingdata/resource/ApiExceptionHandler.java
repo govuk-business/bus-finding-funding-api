@@ -21,10 +21,13 @@ import uk.gov.business.fundingdata.service.IdentifierUsedException;
 import uk.gov.business.fundingdata.service.InvalidFilterException;
 import uk.gov.business.fundingdata.service.InvalidSchemeException;
 import uk.gov.business.fundingdata.service.InvalidTypeException;
+import uk.gov.business.fundingdata.service.InvalidVersionException;
 import uk.gov.business.fundingdata.service.PersonNotGivenException;
+import uk.gov.business.fundingdata.service.SchemeChangedException;
 import uk.gov.business.fundingdata.service.SchemeExistsException;
 import uk.gov.business.fundingdata.service.SchemeNotFoundException;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
+import uk.gov.business.fundingdata.service.VersionNotGivenException;
 
 /**
  * Turns errors into responses in the RFC 9457 problem format.
@@ -51,10 +54,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case IdentifierUsedException _ -> problem(HttpStatus.CONFLICT, "Identifier already used", e.getMessage());
             case InvalidFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid filter", e.getMessage());
             case InvalidTypeException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid type", e.getMessage());
+            case InvalidVersionException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid version", e.getMessage());
             case InvalidSchemeException invalid -> problems(invalid);
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
+            case SchemeChangedException _ ->
+                problem(HttpStatus.PRECONDITION_FAILED, "Scheme has changed", e.getMessage());
             case SchemeExistsException _ -> problem(HttpStatus.CONFLICT, "Scheme already exists", e.getMessage());
             case SchemeNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Scheme not found", e.getMessage());
+            case VersionNotGivenException _ ->
+                problem(HttpStatus.PRECONDITION_REQUIRED, "Version needed", e.getMessage());
         };
     }
 

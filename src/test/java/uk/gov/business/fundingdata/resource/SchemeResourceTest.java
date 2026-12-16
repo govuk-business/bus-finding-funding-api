@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import tools.jackson.databind.JsonNode;
@@ -129,7 +130,11 @@ class SchemeResourceTest extends IntegrationTestBase {
                         .headers(setAuthorisation(Roles.WRITE))
                         .exchange();
 
-                expectProblem(response.expectHeader().valueEquals("Allow", "GET"), 405, "Method not allowed");
+                expectProblem(response, 405, "Method not allowed");
+                assertThat(response.returnResult(Void.class)
+                                .getResponseHeaders()
+                                .getAllow())
+                        .containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.PUT);
                 get("/v1/schemes/example-growth-loan").expectStatus().isOk();
             }
         }

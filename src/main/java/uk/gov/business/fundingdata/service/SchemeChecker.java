@@ -69,6 +69,21 @@ class SchemeChecker {
      * @throws InvalidSchemeException if there is anything wrong with it, with every problem found
      */
     CheckedScheme check(JsonNode sent) {
+        return check(sent, null);
+    }
+
+    /**
+     * Reads and checks a change to a scheme. The rules for a new scheme apply, and its ID, type and origin must be
+     * those it has. What is held and not published is kept as it is if it was not sent.
+     *
+     * @param held the scheme as it is now
+     * @throws InvalidSchemeException if there is anything wrong with it, with every problem found
+     */
+    CheckedScheme checkChange(JsonNode sent, HeldScheme held) {
+        return check(sent, held);
+    }
+
+    private CheckedScheme check(JsonNode sent, @Nullable HeldScheme held) {
         var problems = new ArrayList<ProblemError>();
         if (!sent.isObject()) {
             problems.add(new ProblemError(null, "wrong-type", "Send one scheme, as a JSON object"));
@@ -87,7 +102,8 @@ class SchemeChecker {
         String applicationUrl = httpsAddress(properties, "applicationUrl", properties.text("applicationUrl"));
         String status = fromList(properties, "status", codes(lists.statuses()), true);
         LocalDate statusCheckedOn = properties.date("statusCheckedOn");
-        String replacedBy = replacedBy(properties, id);
+        String replacedBy =
+                replacedBy(properties, held == null ? id : held.scheme().id());
         String nextRound = properties.text("nextRound");
         LocalDate checkedOn = properties.requiredDate("checkedOn");
         LocalDate reviewBy = reviewBy(properties, checkedOn);
@@ -116,11 +132,16 @@ class SchemeChecker {
         Boolean ownershipExchangeRequired = properties.yesOrNo("ownershipExchangeRequired");
         Boolean followOnInvestmentAvailable = properties.yesOrNo("followOnInvestmentAvailable");
         List<String> eligibility = eligibility(properties);
-        Origin origin = origin(properties);
+        Origin origin = held != null && !properties.has("origin") ? held.origin() : origin(properties);
         String sourceType = fromList(properties, "sourceType", codes(lists.sourceTypes()), false);
         String checkedBy = properties.text("checkedBy");
+        if (held != null) {
+            checkNothingPermanentChanges(properties, held, id, type, origin);
+            sourceType = properties.wasSent("sourceType") ? sourceType : held.sourceType();
+            checkedBy = properties.wasSent("checkedBy") ? checkedBy : held.checkedBy();
+        }
 
-        checkDetailsAreForType(properties, type);
+        checkDetailsAreForType(properties, held == null ? type : held.scheme().type());
         properties.refuseOthers();
         if (!problems.isEmpty()) {
             throw new InvalidSchemeException(problems);
@@ -167,6 +188,35 @@ class SchemeChecker {
                 followOnInvestmentAvailable,
                 eligibility);
         return new CheckedScheme(scheme, areaCodes, requireNonNull(origin), sourceType, checkedBy);
+    }
+
+    // A value that is missing or wrong in itself is null here, and has been reported already.
+    private static void checkNothingPermanentChanges(
+            SentProperties properties,
+            HeldScheme held,
+            @Nullable String id,
+            @Nullable String type,
+            @Nullable Origin origin) {
+        if (id != null && !id.equals(held.scheme().id())) {
+            properties.problem(
+                    "id",
+                    "id-mismatch",
+                    "id must be the identifier in the address, %s. It does not change"
+                            .formatted(shown(held.scheme().id())));
+        }
+        if (type != null && !type.equals(held.scheme().type())) {
+            properties.problem(
+                    "type",
+                    "type-change",
+                    "The type of a scheme cannot change, and this one is %s. Add a new scheme, and close this one with replacedBy set"
+                            .formatted(held.scheme().type()));
+        }
+        if (origin != null && !origin.equals(held.origin())) {
+            properties.problem(
+                    "origin",
+                    "origin-change",
+                    "The origin of a scheme does not change. Leave it out to keep it as it is");
+        }
     }
 
     private static @Nullable String id(SentProperties properties) {
@@ -301,7 +351,10 @@ class SchemeChecker {
                     "reference is only for an origin of kind workbook or validator, and this one is " + code);
         }
         origin.refuseOthers();
-        return code == null ? null : new Origin(code, reference);
+        if (kind == null || (kind.hasReference() && reference == null)) {
+            return null;
+        }
+        return new Origin(kind.getCode(), reference);
     }
 
     private static @Nullable String reference(SentProperties origin) {
@@ -314,11 +367,13 @@ class SchemeChecker {
                     "reference",
                     "pattern",
                     "reference must be at most %d characters".formatted(Origin.LONGEST_REFERENCE));
+            return null;
         }
         // References are matched exactly, so one with a space after it would be taken as another source.
         // The space that does not break a line is common in text copied from a workbook, and strip() leaves it.
         if (isSpace(reference.codePointAt(0)) || isSpace(reference.codePointBefore(reference.length()))) {
             origin.problem("reference", "pattern", "reference must not begin or end with a space");
+            return null;
         }
         return reference;
     }

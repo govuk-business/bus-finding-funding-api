@@ -150,6 +150,11 @@ final class SentProperties {
         return object(name);
     }
 
+    /** Whether a property was sent at all, even as null. Only a change to a scheme treats the two differently. */
+    boolean wasSent(String name) {
+        return object.has(name);
+    }
+
     /** Whether a property was sent with a value, even one that is wrong. */
     boolean has(String name) {
         return value(name) != null;

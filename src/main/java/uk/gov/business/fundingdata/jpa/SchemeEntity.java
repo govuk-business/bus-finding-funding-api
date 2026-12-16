@@ -28,7 +28,8 @@ import uk.gov.business.fundingdata.dto.Scheme;
  * <p>A details table gets a row only when the scheme has one of its details. The check that a scheme has the
  * details of its own type and no other is made before this, and by the database.
  *
- * <p>The {@code example} column is not here, so a scheme that is added is never marked as made up.
+ * <p>The {@code example} column is not here, so a scheme that is added is never marked as made up, and a
+ * change leaves the mark as it is.
  */
 @Entity
 @Table(name = "schemes")
@@ -40,7 +41,10 @@ public class SchemeEntity {
     @Id
     private String id;
 
+    // Set when the scheme is added, and never saved again.
+    @Column(updatable = false)
     private String type;
+
     private String name;
     private String provider;
     private String summary;
@@ -51,8 +55,13 @@ public class SchemeEntity {
     private @Nullable LocalDate statusCheckedOn;
     private @Nullable String replacedBy;
     private @Nullable String nextRound;
+
+    @Column(updatable = false)
     private String originKind;
+
+    @Column(updatable = false)
     private @Nullable String originReference;
+
     private @Nullable String sourceType;
     private LocalDate checkedOn;
     private @Nullable String checkedBy;
@@ -150,6 +159,24 @@ public class SchemeEntity {
             @Nullable String checkedBy) {
         this.id = scheme.id();
         this.type = scheme.type();
+        this.originKind = origin.kind();
+        this.originReference = origin.reference();
+        change(scheme, areaCodes, sourceType, checkedBy);
+    }
+
+    /**
+     * Replaces everything that can change. The ID, the type and the origin cannot, and are left as they are.
+     *
+     * @param scheme the scheme in the published format
+     * @param areaCodes the codes of its areas, or null to leave them as they are
+     * @param sourceType how it was found, which is not published
+     * @param checkedBy who last checked its details, which is not published
+     */
+    public final void change(
+            Scheme scheme,
+            @Nullable Collection<String> areaCodes,
+            @Nullable String sourceType,
+            @Nullable String checkedBy) {
         this.name = scheme.name();
         this.provider = scheme.provider();
         this.summary = scheme.summary();
@@ -160,16 +187,12 @@ public class SchemeEntity {
         this.statusCheckedOn = scheme.statusCheckedOn();
         this.replacedBy = scheme.replacedBy();
         this.nextRound = scheme.nextRound();
-        this.originKind = origin.kind();
-        this.originReference = origin.reference();
         this.sourceType = sourceType;
         this.checkedOn = scheme.checkedOn();
         this.checkedBy = checkedBy;
         this.reviewBy = scheme.reviewBy();
-        if (scheme.amount() != null) {
-            this.amountMin = scheme.amount().min();
-            this.amountMax = scheme.amount().max();
-        }
+        this.amountMin = scheme.amount() == null ? null : scheme.amount().min();
+        this.amountMax = scheme.amount() == null ? null : scheme.amount().max();
         this.closesOn = scheme.closesOn();
         this.supportSpeed = scheme.supportSpeed();
         this.decisionTime = scheme.decisionTime();
@@ -186,16 +209,20 @@ public class SchemeEntity {
         this.investmentType = scheme.investmentType();
         this.ownershipExchangeRequired = scheme.ownershipExchangeRequired();
         this.followOnInvestmentAvailable = scheme.followOnInvestmentAvailable();
-        this.areaCodes.addAll(areaCodes);
-        addTo(this.sectors, scheme.sectors());
-        addTo(this.purposes, scheme.purposes());
-        addTo(this.businessStages, scheme.businessStages());
-        addTo(this.legalStructures, scheme.legalStructures());
-        addTo(this.spendTypes, scheme.spendTypes());
-        this.eligibility.addAll(scheme.eligibility());
+        if (areaCodes != null) {
+            replace(this.areaCodes, areaCodes);
+        }
+        replace(this.sectors, scheme.sectors());
+        replace(this.purposes, scheme.purposes());
+        replace(this.businessStages, scheme.businessStages());
+        replace(this.legalStructures, scheme.legalStructures());
+        replace(this.spendTypes, scheme.spendTypes());
+        replace(this.eligibility, scheme.eligibility());
     }
 
-    private static void addTo(Set<String> held, @Nullable List<String> sent) {
+    // The list itself is kept, because the mapping library compares it with what it read and saves the difference.
+    private static void replace(Collection<String> held, @Nullable Collection<String> sent) {
+        held.clear();
         if (sent != null) {
             held.addAll(sent);
         }

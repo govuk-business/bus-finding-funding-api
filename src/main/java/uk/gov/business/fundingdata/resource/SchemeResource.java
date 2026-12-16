@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.util.List;
 import java.util.stream.Stream;
@@ -26,20 +27,24 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.config.OpenApiConfiguration;
 import uk.gov.business.fundingdata.constants.Roles;
+import uk.gov.business.fundingdata.dto.ChangedScheme;
 import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.Scheme;
+import uk.gov.business.fundingdata.dto.SchemeAtVersion;
 import uk.gov.business.fundingdata.dto.SchemeHistory;
 import uk.gov.business.fundingdata.dto.SchemeList;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ChangedBy;
 import uk.gov.business.fundingdata.service.SchemeService;
+import uk.gov.business.fundingdata.service.SchemeVersionNumber;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
 
 @RestController
@@ -53,6 +58,9 @@ public class SchemeResource {
     public static final List<String> FILTERS = List.of("type", "sector", "purpose");
 
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
+
+    // Only the client that asked can keep a response. A shared cache must not give it to another caller.
+    private static final String FOR_FIVE_MINUTES = "private, max-age=300";
 
     private static final String ADD_DESCRIPTION = """
             Adds a new scheme. Send the whole scheme in the format the API publishes, with its `origin`.
@@ -76,6 +84,29 @@ public class SchemeResource {
             A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
 
             The service that made the change comes from the token, and the person from the `X-Changed-By` header.""";
+
+    private static final String CHANGE_DESCRIPTION = """
+            Replaces a scheme with the one sent.
+
+            Send the whole scheme, not only what has changed. A published property that is left out has no value afterwards. So start from the scheme as you read it, change what needs changing, and send everything back, including any property you do not recognise. The API knows every property it publishes, so it accepts them all.
+
+            To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent`, set `statusCheckedOn`, and set `replacedBy` if another scheme takes over. A scheme is never deleted, so `DELETE` is refused with 405.
+
+            Read the scheme first and send its `ETag` back in `If-Match`. If the scheme has changed since it was read, nothing is saved and the response is 412: read it again, and make the change to the new copy. Read it straight from the API, not from a copy kept for 5 minutes.
+
+            The rules for adding a scheme apply, and also:
+
+            - `id` must be the ID in the address.
+            - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set.
+            - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
+            - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
+
+            If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change. If the county has no districts left, the scheme is published with an empty `areas`. Here that does not mean the same as leaving `areas` out: sent back empty, it keeps the scheme for that county, and left out or `null`, it opens the scheme to the whole of the UK.
+
+            The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).""";
+
+    private static final String ETAG_DESCRIPTION =
+            "The scheme's version, a whole number in double quotes. It goes up by 1 each time a change is saved.";
 
     private static final String HISTORY_DESCRIPTION = """
             Returns every version of the scheme, newest first: what it said after each change, who made the change and when. Requires role `FUNDING_DATA__RW`, because it holds the work email addresses of staff.
@@ -141,17 +172,28 @@ public class SchemeResource {
             throw new UnknownFilterException(FILTERS, unknown);
         }
 
-        return cached(schemeService.getSchemes(
-                values(request, "type"), values(request, "sector"), values(request, "purpose")));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, FOR_FIVE_MINUTES)
+                .body(schemeService.getSchemes(
+                        values(request, "type"), values(request, "sector"), values(request, "purpose")));
     }
 
     @GetMapping("/{id}")
     @Operation(
             operationId = "getScheme",
             summary = "Get one funding scheme",
-            description = "Requires role " + Roles.READ,
+            description =
+                    "Requires role " + Roles.READ
+                            + ". The `ETag` header gives the scheme's version. Send it back in `If-Match` to change the scheme.",
             responses = {
-                @ApiResponse(responseCode = "200", description = "The scheme."),
+                @ApiResponse(
+                        responseCode = "200",
+                        description = "The scheme.",
+                        headers =
+                                @Header(
+                                        name = HttpHeaders.ETAG,
+                                        description = ETAG_DESCRIPTION,
+                                        schema = @Schema(type = "string", example = "\"4\""))),
                 @ApiResponse(
                         responseCode = "401",
                         description = "The token is missing, has expired or is not recognised.",
@@ -165,11 +207,102 @@ public class SchemeResource {
                         description = "There is no scheme with this identifier.",
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
             })
-    public ResponseEntity<Scheme> getScheme(
+    public Scheme getScheme(
             @Parameter(description = "The scheme's identifier. It does not change.", example = "start_up_loans_uk")
                     @PathVariable
-                    String id) {
-        return cached(schemeService.getScheme(id));
+                    String id,
+            @Parameter(hidden = true) HttpServletResponse response) {
+        SchemeAtVersion scheme = schemeService.getScheme(id);
+        // Not a ResponseEntity, which would make Spring answer 304 (not modified) to a client that already has this
+        // version. If a migration fills in a new property before the code that publishes it is live, a client that read
+        // a scheme in between would never be sent the property. The guidelines say how to avoid that.
+        response.setHeader(HttpHeaders.ETAG, SchemeVersionNumber.quoted(scheme.version()));
+        response.setHeader(HttpHeaders.CACHE_CONTROL, FOR_FIVE_MINUTES);
+        return scheme.scheme();
+    }
+
+    @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @Operation(
+            operationId = "changeScheme",
+            summary = "Change or close a funding scheme",
+            description = CHANGE_DESCRIPTION + "\n\nRequires role " + Roles.WRITE,
+            requestBody =
+                    @RequestBody(
+                            required = true,
+                            content =
+                                    @Content(
+                                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                                            schema = @Schema(implementation = ChangedScheme.class))),
+            responses = {
+                @ApiResponse(
+                        responseCode = "200",
+                        description =
+                                "The scheme was changed, or was already the same. The body is the scheme as it is "
+                                        + "now published. It has no `ETag`: read the scheme again before making another change."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description =
+                                "The scheme breaks one or more rules, the person was not given, the version is not "
+                                        + "a version, or the request could not be read. Nothing was saved.",
+                        content =
+                                @Content(
+                                        mediaType = PROBLEM_JSON,
+                                        schema = @Schema(implementation = ValidationProblem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = "The token is missing, has expired or is not recognised. A token with the write "
+                                + "role signed by a key that cannot carry it is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = "The token does not have the role this needs. Requires role " + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no scheme with this identifier.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "412",
+                        description = "The scheme has changed since it was read. Nothing was saved.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "415",
+                        description = "The request body is not sent as `application/json`.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "428",
+                        description = "The request has no `If-Match` header. Nothing was saved.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public ResponseEntity<Scheme> changeScheme(
+            @Parameter(description = "The scheme's identifier. It does not change.", example = "start_up_loans_uk")
+                    @PathVariable
+                    String id,
+            @Parameter(
+                            description =
+                                    "The `ETag` the scheme had when it was read. Without this header the response is "
+                                            + "428, and with an out-of-date one it is 412. Anything that is not one version in "
+                                            + "double quotes, such as `*`, gets 400.",
+                            required = true,
+                            schema = @Schema(type = "string", example = "\"4\""))
+                    @RequestHeader(name = HttpHeaders.IF_MATCH, required = false)
+                    @Nullable String ifMatch,
+            @Parameter(
+                            description = "The work email address of the signed-in person who made the change. The API "
+                                    + "cannot check it.",
+                            required = true,
+                            schema = @Schema(type = "string", format = "email", maxLength = 254))
+                    @RequestHeader(name = ChangedBy.HEADER, required = false)
+                    @Nullable String person,
+            @org.springframework.web.bind.annotation.RequestBody JsonNode scheme,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
+        var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
+        int version = SchemeVersionNumber.from(ifMatch);
+        SchemeAtVersion changed = schemeService.changeScheme(id, version, scheme, changedBy);
+        // With no ETag. The HTTP standard (RFC 9110, section 9.3.4) allows one only if what was sent was saved exactly
+        // as it was, and lists are put in order. A client reads the scheme again before it makes another change.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(changed.scheme());
     }
 
     @GetMapping("/{id}/history")
@@ -219,11 +352,16 @@ public class SchemeResource {
                 @ApiResponse(
                         responseCode = "201",
                         description = "The scheme was added. The body is the scheme as it is now published.",
-                        headers =
-                                @Header(
-                                        name = HttpHeaders.LOCATION,
-                                        description = "The address of the new scheme.",
-                                        schema = @Schema(type = "string"))),
+                        headers = {
+                            @Header(
+                                    name = HttpHeaders.LOCATION,
+                                    description = "The address of the new scheme.",
+                                    schema = @Schema(type = "string")),
+                            @Header(
+                                    name = HttpHeaders.ETAG,
+                                    description = "The version of a scheme that has just been added.",
+                                    schema = @Schema(type = "string", example = "\"1\""))
+                        }),
                 @ApiResponse(
                         responseCode = "400",
                         description = "The scheme breaks one or more rules, the person was not given, or the request "
@@ -262,17 +400,11 @@ public class SchemeResource {
             @org.springframework.web.bind.annotation.RequestBody JsonNode scheme,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
         var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
-        Scheme added = schemeService.addScheme(scheme, changedBy);
-        return ResponseEntity.created(URI.create("/v1/schemes/" + added.id()))
+        SchemeAtVersion added = schemeService.addScheme(scheme, changedBy);
+        return ResponseEntity.created(URI.create("/v1/schemes/" + added.scheme().id()))
+                .eTag(SchemeVersionNumber.quoted(added.version()))
                 .cacheControl(CacheControl.noStore())
-                .body(added);
-    }
-
-    // Only the client that asked can keep a response. A shared cache must not give it to another caller.
-    private static <T> ResponseEntity<T> cached(T body) {
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300")
-                .body(body);
+                .body(added.scheme());
     }
 
     // A filter's values, whether it was given once or repeated. A value is not split at commas.

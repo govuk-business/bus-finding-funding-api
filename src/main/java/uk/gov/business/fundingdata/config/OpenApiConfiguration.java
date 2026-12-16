@@ -21,6 +21,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import uk.gov.business.fundingdata.constants.OriginKind;
 import uk.gov.business.fundingdata.constants.Roles;
+import uk.gov.business.fundingdata.dto.ChangedScheme;
 import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Origin;
 
@@ -40,7 +41,7 @@ public class OpenApiConfiguration {
     private static final String DESCRIPTION = """
             A proof of concept for GOV.UK Business. It holds pilot data from the One Platform schema workbook, which is still being checked, so check the details with the provider before relying on them.
 
-            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add them, and read their history and where they came from. The client that asked for a scheme can cache it for 5 minutes.
+            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add and change them, and read their history and where they came from. The client that asked for a scheme can cache it for 5 minutes.
 
             New optional fields may be added to version 1 without notice, so ignore any field you do not recognise. Changes that would break existing clients will be made in a new version.""";
 
@@ -79,17 +80,25 @@ public class OpenApiConfiguration {
             var eligibility = ofType("array");
             eligibility.minItems(1).maxItems(NewScheme.MOST_STATEMENTS);
 
-            var newScheme = specification.getComponents().getSchemas().get(NewScheme.class.getSimpleName());
-            newScheme.addAllOfItem(object(Map.of(
-                    "areas",
-                    orNothing(closed("Areas")),
-                    "amount",
-                    orNothing(amount),
-                    "eligibility",
-                    eligibility,
-                    "origin",
-                    closed("Origin"))));
-            newScheme.setUnevaluatedProperties(NOTHING_ELSE);
+            var schemas = specification.getComponents().getSchemas();
+            Map<String, Schema<?>> origins = Map.of(
+                    NewScheme.class.getSimpleName(),
+                    closed("Origin"),
+                    ChangedScheme.class.getSimpleName(),
+                    orNothing(closed("Origin")));
+            origins.forEach((name, origin) -> {
+                var sent = schemas.get(name);
+                sent.addAllOfItem(object(Map.of(
+                        "areas",
+                        orNothing(closed("Areas")),
+                        "amount",
+                        orNothing(amount),
+                        "eligibility",
+                        eligibility,
+                        "origin",
+                        origin)));
+                sent.setUnevaluatedProperties(NOTHING_ELSE);
+            });
         };
     }
 

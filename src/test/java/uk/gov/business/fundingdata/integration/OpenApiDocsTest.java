@@ -273,6 +273,27 @@ class OpenApiDocsTest extends IntegrationTestBase {
             assertThat(strings(types)).describedAs(held).containsExactlyInAnyOrder("string", "null");
         }
 
+        // A change is described in the same way, but can leave out its origin
+        var changed = schemas.at("/ChangedScheme");
+        assertThat(changed.at("/unevaluatedProperties")).hasToString("false");
+        assertThat(changed.has("required")).isFalse();
+        var sentInChange = changed.at("/allOf")
+                .valueStream()
+                .map(part -> part.at("/properties"))
+                .filter(properties -> properties.has("eligibility"))
+                .findFirst()
+                .orElseThrow();
+        for (var property : List.of("areas", "amount", "eligibility")) {
+            assertThat(sentInChange.get(property)).isEqualTo(sent.get(property));
+        }
+        assertThat(sentInChange.at("/origin")).hasToString("""
+                {"oneOf":[{"allOf":[{"$ref":"#/components/schemas/Origin"}],"unevaluatedProperties":false},{"type":"null"}]}""");
+        for (var held : List.of("sourceType", "checkedBy")) {
+            assertThat(strings(changed.at("/allOf").findValue(held).at("/type")))
+                    .describedAs(held)
+                    .containsExactlyInAnyOrder("string", "null");
+        }
+
         for (var read :
                 List.of("Scheme", "Areas", "Amount", "Origin", "WorkbookOrigin", "ValidatorOrigin", "HandOrigin")) {
             assertThat(schemas.at("/" + read).has("unevaluatedProperties")).isFalse();
