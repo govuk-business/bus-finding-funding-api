@@ -2,7 +2,7 @@
 
 A JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It began as a copy of the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api), in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. It can now have schemes added to it as well. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
+This is a prototype. It began as a copy of the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api), in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. Schemes can now be added and changed through it as well. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
 
 It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
 
@@ -20,6 +20,7 @@ This README is the reference for settings, commands and tokens.
 | ---- | ------- |
 | `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
 | `POST /v1/schemes` | Adds a scheme. Needs a token with the write role. See [Add a scheme](#add-a-scheme) |
+| `PUT /v1/schemes/{id}` | Changes or closes a scheme. Needs a token with the write role. See [Change or close a scheme](#change-or-close-a-scheme) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
 | `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
 | `/v1/scheme-origins` | Where each scheme came from, and what else is held but not published. Filter with `id`, `kind` and `reference`. Needs a token with the write role. See [Where schemes came from](#where-schemes-came-from) |
@@ -32,8 +33,8 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
-- Adding a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so these can be done only on a laptop.
-- Changing and closing schemes are not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes them.
+- Adding or changing a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so these can be done only on a laptop.
+- Sending several changes as one set is not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes it.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
 - The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme, and where schemes came from, are not cached at all, because they can hold personal data.
@@ -298,6 +299,44 @@ curl -X POST http://localhost:8080/v1/schemes \
 - A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that a copy removed, because its history is kept.
 - Each scheme added is recorded in its history, with the service, the token's identifier, the person and the time.
 
+## Change or close a scheme
+
+Read the scheme first. Its `ETag` header gives the version it is at:
+
+```sh
+curl -i http://localhost:8080/v1/schemes/my-test-grant \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)"
+```
+
+Then send the whole scheme back with the change made, and that version in the `If-Match` header:
+
+```sh
+curl -X PUT http://localhost:8080/v1/schemes/my-test-grant \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  -H "X-Changed-By: your.name@example.gov.uk" \
+  -H 'If-Match: "1"' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "my-test-grant",
+    "type": "grant",
+    "name": "My test grant",
+    "provider": "Example Council",
+    "summary": "Grants for new equipment.",
+    "url": "https://www.example.com/grant",
+    "status": "closed-permanent",
+    "statusCheckedOn": "2026-12-16",
+    "checkedOn": "2026-12-16",
+    "eligibility": ["Based in the United Kingdom"]
+  }'
+```
+
+- **Send everything, not only what has changed.** A published property that is left out has no value afterwards.
+- If someone else has changed the scheme since it was read, the request is refused with status 412 and nothing is saved. Read the scheme again and make the change to the new copy. A request with no `If-Match` header is refused with status 428.
+- To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent` and set `statusCheckedOn`. If another scheme takes over, give its ID in `replacedBy`. A closed scheme can still be read. No scheme can be deleted.
+- The ID, the type and the origin cannot change. A loan that becomes a grant is a new scheme, and the old one is closed.
+- `sourceType` and `checkedBy` are not in the published format, so they are kept as they are if they are left out. Send `null` to clear one.
+- Each change is recorded in the scheme's history. Sending a scheme that is the same as the one held changes nothing and records nothing.
+
 ## See the history of a scheme
 
 With the same token, ask for every version of a scheme, newest first:
@@ -407,7 +446,7 @@ TARGET_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-
 scripts/copy-schemes.sh
 ```
 
-**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. Its history is kept. Every scheme in the target then has the workbook as its origin. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added through this API on Heroku, do not run the copy there again.
+**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost, and so is any change made through it. The history is kept. Every scheme in the target then has the workbook as its origin. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added or changed through this API on Heroku, do not run the copy there again.
 
 The two APIs have separate databases. The TypeScript API's database is not shared or moved, so Find funding can be moved back to that API at any time while it exists. Its schemes are reloaded each time it is deployed, so copy them again after that if they have changed.
 

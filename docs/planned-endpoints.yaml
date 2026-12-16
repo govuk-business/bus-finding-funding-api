@@ -151,7 +151,7 @@ paths:
       description: |-
         Adds a new scheme. Send the whole scheme in the format the API publishes, with its `origin`. Requires role `FUNDING_DATA__RW`.
 
-        This is built (FF-233 and FF-236), apart from the `ETag` header, which comes with FF-234.
+        This is built (FF-233, FF-234 and FF-236).
 
         Every rule is checked before anything is saved, and every problem is reported in one response. The rules are:
 
@@ -296,7 +296,7 @@ paths:
       tags:
       - Schemes
       summary: Get one funding scheme
-      description: Requires role FUNDING_DATA__RO. The `ETag` header gives the scheme's version. Send it back in `If-Match` to change the scheme (FF-234).
+      description: Requires role FUNDING_DATA__RO. The `ETag` header gives the scheme's version. Send it back in `If-Match` to change the scheme.
       operationId: getScheme
       parameters:
       - name: id
@@ -390,8 +390,6 @@ paths:
       tags:
       - Schemes
       operationId: changeScheme
-      x-status: planned
-      x-story: FF-234
       summary: Change or close a funding scheme
       description: |-
         Replaces a scheme with the one sent. Requires role `FUNDING_DATA__RW`.
@@ -405,13 +403,15 @@ paths:
         The rules for adding a scheme apply, and also:
 
         - `id` must be the ID in the address.
-        - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set. (Suggested; to confirm in FF-234.)
+        - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set.
         - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
         - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
 
         If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change.
 
         The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).
+
+        This is built (FF-234).
       security:
       - token: []
       parameters:
@@ -526,7 +526,7 @@ paths:
                 type: about:blank
                 title: Scheme has changed
                 status: 412
-                detail: The scheme has changed since you read it. Read it again and make your change to the new copy.
+                detail: The scheme has changed since you read it. Read it again and make your change to the new copy. Nothing was saved
         '415':
           "$ref": "#/components/responses/NotJson"
         '428':
@@ -539,7 +539,7 @@ paths:
                 type: about:blank
                 title: Version needed
                 status: 428
-                detail: Read the scheme first, and send its ETag in the If-Match header.
+                detail: Read the scheme first, and send its ETag in the If-Match header. Nothing was saved
   "/v1/lists":
     get:
       tags:
@@ -685,7 +685,7 @@ paths:
 
         History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.
 
-        This is built (FF-235), apart from `changeSetId`, which comes with FF-237. The match between `version` and the `ETag` header comes with FF-234.
+        This is built (FF-235), apart from `changeSetId`, which comes with FF-237.
       security:
       - token: []
       parameters:
@@ -807,7 +807,7 @@ paths:
 
         Schemes already held when origins were added have the origin `workbook`, `one-platform-workbook`.
 
-        This is built (FF-236). The match between `version` and the `ETag` header comes with FF-234.
+        This is built (FF-236).
       security:
       - token: []
       parameters:
@@ -1623,7 +1623,6 @@ components:
             minLength: 1
             description: Who last checked the details with the provider. Held but not published.
     ChangedScheme:
-      x-status: planned
       description: A scheme to change. The published format, with what the API holds but does not publish. `origin` can be left out or `null`, and is then kept as it is.
       unevaluatedProperties: false
       allOf:
@@ -1992,20 +1991,17 @@ components:
       in: header
       required: true
       description: The `ETag` the scheme had when it was read. Without this header the response is 428, and with an out-of-date one it is 412. Anything that is not one version in double quotes, such as `*`, gets 400.
-      x-status: planned
       schema:
         type: string
         example: '"4"'
   headers:
     ETag:
       description: The scheme's version, a whole number in double quotes. It goes up by 1 each time a change is saved.
-      x-status: planned
       schema:
         type: string
         example: '"4"'
     FirstETag:
       description: The version of a scheme that has just been added.
-      x-status: planned
       schema:
         type: string
         example: '"1"'

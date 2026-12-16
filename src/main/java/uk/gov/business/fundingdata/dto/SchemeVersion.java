@@ -17,7 +17,10 @@ import org.jspecify.annotations.Nullable;
 @Schema(description = "One version of a scheme, and the change that made it")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SchemeVersion(
-        @Schema(description = "The version this change made. The first is 1.", minimum = "1", requiredMode = REQUIRED)
+        @Schema(
+                description = "The version this change made. The first is 1. The same number as the `ETag` it had.",
+                minimum = "1",
+                requiredMode = REQUIRED)
         int version,
 
         @Schema(

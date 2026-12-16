@@ -8,6 +8,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.dto.Scheme;
+import uk.gov.business.fundingdata.dto.SchemeAtVersion;
 
 /**
  * Reads the funding schemes from the database, in the format the API publishes.
@@ -96,8 +97,10 @@ public class SchemeRepository {
                     matchesAny("scheme_sectors", "sector", "sectors"),
                     matchesAny("scheme_purposes", "purpose", "purposes"));
 
+    // A version's number is its place in the scheme's history, so the newest is how many there are.
     private static final String GET_SQL = """
-            select %s as scheme
+            select %s as scheme,
+              (select count(*) from scheme_changes c where c.scheme_id = s.id) as version
             %s
             where s.id = :id""".formatted(SCHEME_JSON, FROM_SCHEMES);
 
@@ -122,11 +125,11 @@ public class SchemeRepository {
                 .list();
     }
 
-    public Optional<Scheme> findById(String id) {
+    public Optional<SchemeAtVersion> findById(String id) {
         return jdbcClient
                 .sql(GET_SQL)
                 .param("id", id)
-                .query((rs, _) -> readScheme(rs.getString("scheme")))
+                .query((rs, _) -> new SchemeAtVersion(readScheme(rs.getString("scheme")), rs.getInt("version")))
                 .optional();
     }
 

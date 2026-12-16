@@ -19,8 +19,8 @@ public record ProblemError(
                 description = "What kind of problem it is, for a service that shows its own message. More codes may "
                         + "be added, so show `detail` for a code you do not recognise. The codes are: `required`, "
                         + "`empty`, `wrong-type`, `pattern`, `not-on-list`, `duplicate`, `unknown-property`, "
-                        + "`only-for-type`, `too-many`, `min-above-max`, `out-of-range`, `https-only`, `date-order` and "
-                        + "`unknown-scheme`.",
+                        + "`only-for-type`, `too-many`, `min-above-max`, `out-of-range`, `https-only`, `date-order`, "
+                        + "`unknown-scheme`, `id-mismatch`, `type-change` and `origin-change`.",
                 example = "min-above-max",
                 requiredMode = REQUIRED)
         String code,

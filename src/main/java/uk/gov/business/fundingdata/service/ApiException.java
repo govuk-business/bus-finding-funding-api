@@ -11,10 +11,13 @@ public abstract sealed class ApiException extends RuntimeException
                 InvalidFilterException,
                 InvalidSchemeException,
                 InvalidTypeException,
+                InvalidVersionException,
                 PersonNotGivenException,
+                SchemeChangedException,
                 SchemeExistsException,
                 SchemeNotFoundException,
-                UnknownFilterException {
+                UnknownFilterException,
+                VersionNotGivenException {
 
     protected ApiException(String message) {
         super(message);

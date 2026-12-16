@@ -1,7 +1,9 @@
 package uk.gov.business.fundingdata.jpa.repository;
 
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
 import org.hibernate.exception.ConstraintViolationException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -53,18 +55,54 @@ public class SchemeWriter {
     }
 
     /**
-     * Records that a scheme was added.
+     * Makes any other change to a scheme wait until this transaction ends. Call it before reading the scheme, and
+     * read the scheme with a query of its own. One query that did both could wait for another change to finish and
+     * then count the history as it was before.
+     *
+     * <p>It is the kind of lock that lets another scheme name this one as its replacement in the meantime. With a
+     * stronger one, two schemes that were each being changed to name the other would stop each other.
+     *
+     * @return whether there is a scheme with this ID
+     */
+    public boolean lock(String id) {
+        return jdbcClient
+                .sql("select id from schemes where id = :id for no key update")
+                .param("id", id)
+                .query(String.class)
+                .optional()
+                .isPresent();
+    }
+
+    /**
+     * Replaces what is held about a scheme, apart from its type and its origin. It is written to the database at
+     * once, so that it can be read back with SQL.
+     *
+     * @param scheme the scheme in the published format
+     * @param areaCodes the codes of its areas, or null to leave them as they are
+     */
+    public void change(
+            Scheme scheme,
+            @Nullable Collection<String> areaCodes,
+            @Nullable String sourceType,
+            @Nullable String checkedBy) {
+        entityManager.find(SchemeEntity.class, scheme.id()).change(scheme, areaCodes, sourceType, checkedBy);
+        entityManager.flush();
+    }
+
+    /**
+     * Records a change to a scheme.
      *
      * @param scheme the scheme as it is now published
+     * @param change what kind of change it was: one of those the scheme_changes table allows
      * @param service the client the token was issued to
      * @param tokenId the token's own identifier
      * @param person the work email address of the person who made the change
      */
-    public void recordAdded(Scheme scheme, String service, String tokenId, String person) {
+    public void record(Scheme scheme, String change, String service, String tokenId, String person) {
         int recorded = jdbcClient
                 .sql(RECORD_SQL)
                 .param("id", scheme.id())
-                .param("change", "added")
+                .param("change", change)
                 .param("service", service)
                 .param("tokenId", tokenId)
                 .param("person", person)

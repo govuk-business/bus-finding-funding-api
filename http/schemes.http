@@ -127,6 +127,26 @@ Content-Type: application/json
   "origin": { "kind": "entered-by-hand" }
 }
 
+### Close that scheme: status 200, or 412 if it has changed since version 1. Needs the same token
+PUT {{baseUrl}}/v1/schemes/my-test-grant
+Authorization: Bearer {{token}}
+X-Changed-By: your.name@example.gov.uk
+If-Match: "1"
+Content-Type: application/json
+
+{
+  "id": "my-test-grant",
+  "type": "grant",
+  "name": "My test grant",
+  "provider": "Example Council",
+  "summary": "Grants for new equipment.",
+  "url": "https://www.example.com/grant",
+  "status": "closed-permanent",
+  "statusCheckedOn": "2026-12-16",
+  "checkedOn": "2026-12-16",
+  "eligibility": ["Based in the United Kingdom"]
+}
+
 ### The history of that scheme, newest version first. Needs the same token
 GET {{baseUrl}}/v1/schemes/my-test-grant/history
 Authorization: Bearer {{token}}
