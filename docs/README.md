@@ -8,7 +8,7 @@ For developers joining the funding data API. Read in this order.
 | [Architecture](architecture.md) | What the API does, how a request passes through it, and why it is built this way |
 | [Guidelines for developers](../guidelines.md) | The conventions to follow when you change the code |
 | [Runbook](runbook.md) | How to look after the API when it is running. Parts are still to be written |
-| [Planned endpoints](planned-endpoints.yaml) | The endpoints for adding and changing schemes, in the OpenAPI format. Everything is built apart from sending several changes as one set. See below |
+| [Planned endpoints](planned-endpoints.yaml) | The endpoints for adding and changing schemes, in the OpenAPI format. All of them are built. See below |
 
 The [README](../README.md) is the reference: every setting, every command, and how tokens work.
 
@@ -16,7 +16,7 @@ The website that uses this API is [Find funding](https://github.com/govuk-busine
 
 ## Working with the planned endpoints
 
-The endpoints for adding and changing schemes are being built one story at a time, as [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) decides. A service that needs one that is not built yet, or that has no token with the write role, can be built against a stand-in. It needs Node.js, and is run from this repository:
+The endpoints for adding and changing schemes are built, as [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) decides. To use the real ones on a laptop, see [Get a local token with the write role](../README.md#get-a-local-token-with-the-write-role). A service can also be built against a stand-in. It needs Node.js, and is run from this repository:
 
 ```bash
 npx @stoplight/prism-cli mock -p 4010 docs/planned-endpoints.yaml

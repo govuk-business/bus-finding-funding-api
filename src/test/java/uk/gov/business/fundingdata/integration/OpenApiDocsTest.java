@@ -124,6 +124,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
         expectedPaths.add("/v1/lists");
         expectedPaths.add("/v1/schemes/{id}/history");
         expectedPaths.add("/v1/scheme-origins");
+        expectedPaths.add("/v1/scheme-changes");
         assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedPaths);
 
         for (var path : typeScriptPaths.propertyNames()) {
@@ -186,7 +187,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(strings(schemas.at("/SchemeHistory/required"))).containsExactlyInAnyOrder("id", "count", "versions");
         assertThat(strings(schemas.at("/SchemeVersion/required")))
                 .containsExactlyInAnyOrder("version", "change", "changedAt", "scheme");
-        for (var name : List.of("service", "tokenId", "person", "sourceType", "checkedBy")) {
+        for (var name : List.of("service", "tokenId", "person", "changeSetId", "sourceType", "checkedBy")) {
             assertThat(strings(schemas.at("/SchemeVersion/properties/" + name + "/type")))
                     .describedAs(name)
                     .containsExactlyInAnyOrder("string", "null");
@@ -238,6 +239,33 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .containsExactlyInAnyOrder("string", "null");
         }
         assertThat(strings(schemas.at("/SchemeOrigins/required"))).containsExactlyInAnyOrder("count", "schemes");
+    }
+
+    @Test
+    void specificationDescribesWhatHappenedToSetOfChanges() {
+        var spec = specification();
+        var operation = spec.at("/paths/~1v1~1scheme-changes/post");
+        var schemas = spec.at("/components/schemas");
+
+        assertThat(operation.get("security").toString()).isEqualTo("""
+                [{"token":[]}]""");
+        assertThat(operation.get("responses").propertyNames())
+                .containsExactlyInAnyOrder("200", "400", "401", "403", "412", "415");
+        assertThat(strings(schemas.at("/ChangeSetResult/required")))
+                .containsExactlyInAnyOrder("mode", "saved", "counts", "results", "notInSet");
+        assertThat(strings(schemas.at("/ChangeSetCounts/required")))
+                .containsExactlyInAnyOrder("added", "changed", "closed", "unchanged");
+        assertThat(strings(schemas.at("/ChangeSetOutcome/required"))).containsExactlyInAnyOrder("id", "outcome");
+        for (var name : List.of("version", "newVersion")) {
+            assertThat(strings(schemas.at("/ChangeSetOutcome/properties/" + name + "/type")))
+                    .describedAs(name)
+                    .containsExactlyInAnyOrder("integer", "null");
+        }
+        assertThat(strings(schemas.at("/ChangeSetOutcome/properties/changedProperties/type")))
+                .containsExactlyInAnyOrder("array", "null");
+        assertThat(strings(schemas.at("/ProblemError/properties/schemeId/type")))
+                .containsExactlyInAnyOrder("string", "null");
+        assertThat(strings(schemas.at("/ProblemError/required"))).doesNotContain("schemeId");
     }
 
     // Only what is sent is closed. What is read stays open, because properties may be added to it.
@@ -293,6 +321,27 @@ class OpenApiDocsTest extends IntegrationTestBase {
                     .describedAs(held)
                     .containsExactlyInAnyOrder("string", "null");
         }
+
+        // So is a scheme in a set, which has no origin because the set has one
+        var inSet = schemas.at("/SchemeInSet");
+        assertThat(inSet.at("/unevaluatedProperties")).hasToString("false");
+        var sentInSet = inSet.at("/allOf")
+                .valueStream()
+                .map(part -> part.at("/properties"))
+                .filter(properties -> properties.has("eligibility"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(sentInSet.propertyNames()).containsExactlyInAnyOrder("areas", "amount", "eligibility");
+
+        var set = schemas.at("/ChangeSet");
+        assertThat(set.at("/additionalProperties")).hasToString("false");
+        assertThat(strings(set.at("/required"))).containsExactlyInAnyOrder("mode", "origin", "changes");
+        assertThat(set.at("/properties/origin")).hasToString("""
+                {"allOf":[{"$ref":"#/components/schemas/WorkbookOrigin"}],"unevaluatedProperties":false}""");
+        assertThat(set.at("/properties/changes/minItems").asInt()).isEqualTo(1);
+        assertThat(set.at("/properties/changes/maxItems").asInt()).isEqualTo(1000);
+        assertThat(schemas.at("/ChangeSetItem/additionalProperties")).hasToString("false");
+        assertThat(strings(schemas.at("/ChangeSetItem/required"))).containsExactly("scheme");
 
         for (var read :
                 List.of("Scheme", "Areas", "Amount", "Origin", "WorkbookOrigin", "ValidatorOrigin", "HandOrigin")) {

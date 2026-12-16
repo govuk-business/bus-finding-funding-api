@@ -44,6 +44,10 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: none
+    properties:
+      # A set can change up to 1,000 schemes. These read and save them together, and not with a query for each.
+      hibernate.default_batch_fetch_size: 100
+      hibernate.jdbc.batch_size: 50
 
   # Migrations run in the release step, not when the API starts. See application-release.yml.
   flyway:

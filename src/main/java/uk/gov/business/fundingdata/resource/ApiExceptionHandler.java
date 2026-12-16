@@ -1,5 +1,6 @@
 package uk.gov.business.fundingdata.resource;
 
+import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -15,9 +16,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import uk.gov.business.fundingdata.dto.Problem;
+import uk.gov.business.fundingdata.dto.ProblemError;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ApiException;
+import uk.gov.business.fundingdata.service.ChangeSetOutOfDateException;
 import uk.gov.business.fundingdata.service.IdentifierUsedException;
+import uk.gov.business.fundingdata.service.InvalidChangeSetException;
 import uk.gov.business.fundingdata.service.InvalidFilterException;
 import uk.gov.business.fundingdata.service.InvalidSchemeException;
 import uk.gov.business.fundingdata.service.InvalidTypeException;
@@ -51,11 +55,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<?> handleApiException(ApiException e) {
         return switch (e) {
             case UnknownFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Unknown filter", e.getMessage());
+            case ChangeSetOutOfDateException outOfDate ->
+                problems(HttpStatus.PRECONDITION_FAILED, "Schemes have changed", e.getMessage(), outOfDate.getErrors());
             case IdentifierUsedException _ -> problem(HttpStatus.CONFLICT, "Identifier already used", e.getMessage());
+            case InvalidChangeSetException invalid ->
+                problems(HttpStatus.BAD_REQUEST, "The set has problems", e.getMessage(), invalid.getErrors());
             case InvalidFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid filter", e.getMessage());
             case InvalidTypeException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid type", e.getMessage());
             case InvalidVersionException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid version", e.getMessage());
-            case InvalidSchemeException invalid -> problems(invalid);
+            case InvalidSchemeException invalid ->
+                problems(HttpStatus.BAD_REQUEST, "The scheme has problems", e.getMessage(), invalid.getErrors());
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
             case SchemeChangedException _ ->
                 problem(HttpStatus.PRECONDITION_FAILED, "Scheme has changed", e.getMessage());
@@ -114,11 +123,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
     }
 
-    private static ResponseEntity<ValidationProblem> problems(InvalidSchemeException e) {
-        var status = HttpStatus.BAD_REQUEST;
+    private static ResponseEntity<ValidationProblem> problems(
+            HttpStatus status, String title, String detail, List<ProblemError> errors) {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ValidationProblem(status, "The scheme has problems", e.getMessage(), e.getErrors()));
+                .body(new ValidationProblem(status, title, detail, errors));
     }
 
     private static ResponseEntity<Problem> problem(HttpStatus status, String title, @Nullable String detail) {

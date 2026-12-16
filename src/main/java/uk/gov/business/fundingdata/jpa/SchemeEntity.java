@@ -164,6 +164,18 @@ public class SchemeEntity {
         change(scheme, areaCodes, sourceType, checkedBy);
     }
 
+    public String getId() {
+        return id;
+    }
+
+    public @Nullable String getReplacedBy() {
+        return replacedBy;
+    }
+
+    public void setReplacedBy(@Nullable String replacedBy) {
+        this.replacedBy = replacedBy;
+    }
+
     /**
      * Replaces everything that can change. The ID, the type and the origin cannot, and are left as they are.
      *

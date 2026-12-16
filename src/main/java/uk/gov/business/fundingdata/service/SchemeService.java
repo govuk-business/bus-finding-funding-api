@@ -1,21 +1,15 @@
 package uk.gov.business.fundingdata.service;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.constants.FundingType;
-import uk.gov.business.fundingdata.dto.Areas;
-import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.dto.SchemeAtVersion;
 import uk.gov.business.fundingdata.dto.SchemeHistory;
 import uk.gov.business.fundingdata.dto.SchemeList;
-import uk.gov.business.fundingdata.dto.SchemeOrigin;
 import uk.gov.business.fundingdata.dto.SchemeVersion;
 import uk.gov.business.fundingdata.jpa.SchemeEntity;
 import uk.gov.business.fundingdata.jpa.repository.OriginRepository;
@@ -27,8 +21,6 @@ import uk.gov.business.fundingdata.jpa.repository.SchemeWriter;
 @Service
 @Transactional(readOnly = true)
 public class SchemeService {
-
-    private static final Set<String> CLOSED = Set.of("closed-cyclical", "closed-permanent");
 
     private final SchemeRepository schemeRepository;
     private final SchemeHistoryRepository historyRepository;
@@ -136,46 +128,24 @@ public class SchemeService {
         if (before.version() != version) {
             throw new SchemeChangedException();
         }
-        SchemeOrigin notPublished = originRepository.findAll(id, null, null).getFirst();
         var held = new HeldScheme(
-                before.scheme(), notPublished.origin(), notPublished.sourceType(), notPublished.checkedBy());
+                before.scheme(), originRepository.findAll(id, null, null).getFirst());
         CheckedScheme checked = schemeChecker.checkChange(sent, held);
+        schemeWriter.change(checked.scheme(), held.areaCodesToSave(checked), checked.sourceType(), checked.checkedBy());
+        schemeWriter.write();
 
-        // A county is published as its districts. If the areas are the same, a scheme held for a county stays so.
-        // No areas at all means the whole of the United Kingdom. A county with no districts is published as empty
-        // areas.
-        boolean sameAreas = (checked.scheme().areas() == null) == (held.scheme().areas() == null)
-                && areas(checked.scheme()).equals(areas(held.scheme()));
-        schemeWriter.change(
-                checked.scheme(), sameAreas ? null : checked.areaCodes(), checked.sourceType(), checked.checkedBy());
-
-        // Compared as published, so that a list sent in another order, or a null, is not taken as a change.
         SchemeAtVersion after = getScheme(id);
-        if (after.scheme().equals(before.scheme())
-                && Objects.equals(checked.sourceType(), held.sourceType())
-                && Objects.equals(checked.checkedBy(), held.checkedBy())) {
-            return before;
-        }
-        return record(after, closes(before.scheme(), after.scheme()) ? "closed" : "changed", changedBy);
+        return held.isSame(after.scheme(), checked)
+                ? before
+                : record(after, held.kindOfChange(after.scheme()), changedBy);
     }
 
     private SchemeAtVersion record(SchemeAtVersion saved, String change, ChangedBy changedBy) {
-        schemeWriter.record(saved.scheme(), change, changedBy.service(), changedBy.tokenId(), changedBy.person());
+        schemeWriter.record(
+                new SchemeWriter.Change(saved.scheme(), change),
+                changedBy.service(),
+                changedBy.tokenId(),
+                changedBy.person());
         return new SchemeAtVersion(saved.scheme(), saved.version() + 1);
-    }
-
-    private static boolean closes(Scheme before, Scheme after) {
-        return !after.status().equals(before.status()) && CLOSED.contains(after.status());
-    }
-
-    private static List<Set<String>> areas(Scheme scheme) {
-        Areas areas = scheme.areas();
-        return areas == null
-                ? List.of(Set.of(), Set.of(), Set.of())
-                : List.of(all(areas.countries()), all(areas.regions()), all(areas.localAuthorities()));
-    }
-
-    private static Set<String> all(@Nullable List<String> names) {
-        return names == null ? Set.of() : Set.copyOf(names);
     }
 }

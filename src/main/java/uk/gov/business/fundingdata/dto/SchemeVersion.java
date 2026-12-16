@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -44,6 +45,8 @@ public record SchemeVersion(
                 format = "email",
                 example = "sam.jones@dsit.gov.uk")
         @Nullable String person,
+
+        @Schema(description = "The set of changes this was saved in, if any.") @Nullable UUID changeSetId,
 
         @Schema(description = "How the scheme was found, after this change.") @Nullable String sourceType,
 
