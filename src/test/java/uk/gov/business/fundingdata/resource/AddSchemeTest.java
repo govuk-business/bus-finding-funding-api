@@ -42,7 +42,10 @@ class AddSchemeTest extends IntegrationTestBase {
 
     private static final String PERSON = "sam.jones@dsit.gov.uk";
 
-    // Every property a loan can have, with its lists in the order they are published.
+    private static final String BY_HAND = "{\"kind\": \"entered-by-hand\"}";
+
+    // Every published property a loan can have, with its lists in the order they are published. send() adds the
+    // origin, which must be sent and is not published.
     private static final String LOAN = """
             {
               "id": "new-loan",
@@ -279,6 +282,42 @@ class AddSchemeTest extends IntegrationTestBase {
                     wrong("eligibility", statements(101), "/eligibility", "too-many"),
                     wrong("sourceType", "\"magic\"", "/sourceType", "not-on-list"),
                     wrong("checkedBy", "\"\"", "/checkedBy", "empty"),
+                    wrong("origin", "null", "/origin", "required"),
+                    wrong("origin", "\"workbook\"", "/origin", "wrong-type"),
+                    wrong("origin", "{}", "/origin/kind", "required"),
+                    wrong("origin", "{\"kind\": \"magic\", \"reference\": \"a\"}", "/origin/kind", "not-on-list"),
+                    wrong("origin", "{\"kind\": \"workbook\"}", "/origin/reference", "required"),
+                    wrong("origin", "{\"kind\": \"validator\", \"reference\": \" \"}", "/origin/reference", "empty"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"" + "a".repeat(501) + "\"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"entered-by-hand\", \"reference\": \"a\"}",
+                            "/origin/reference",
+                            "only-for-type"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\\u00a0\"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"\\u2007one-platform-workbook\"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook \"}",
+                            "/origin/reference",
+                            "pattern"),
+                    wrong(
+                            "origin",
+                            "{\"kind\": \"entered-by-hand\", \"page\": \"a\"}",
+                            "/origin/page",
+                            "unknown-property"),
                     wrong("whoCanAply", "\"Anyone\"", "/whoCanAply", "unknown-property"),
                     wrong("a/b~c", "null", "/a~1b~0c", "unknown-property"));
         }
@@ -327,7 +366,8 @@ class AddSchemeTest extends IntegrationTestBase {
                                     "url",
                                     "status",
                                     "checkedOn",
-                                    "eligibility")
+                                    "eligibility",
+                                    "origin")
                             .map(name -> tuple("/" + name, "required"))
                             .toArray(Tuple[]::new));
         }
@@ -367,6 +407,23 @@ class AddSchemeTest extends IntegrationTestBase {
             assertNothingSaved();
         }
 
+        // A copy removes a scheme that is not in its source, and keeps its history.
+        @Test
+        void identifierOfSchemeThatIsNoLongerHeldIsRefusedAndItsHistoryIsUnchanged() {
+            send(LOAN).expectStatus().isCreated();
+            jdbcClient.sql("delete from schemes where id = 'new-loan'").update();
+            var before = changes();
+            assertThat(before).hasSize(1);
+
+            expectProblem(send(LOAN), 409, "Identifier already used")
+                    .jsonPath("detail")
+                    .isEqualTo("The identifier new-loan was used by a scheme that is no longer held. "
+                            + "Use a different one. Nothing was saved");
+
+            assertThat(changes()).isEqualTo(before);
+            get("/v1/schemes/new-loan").expectStatus().isNotFound();
+        }
+
         // The other request has saved its scheme but not finished, so this one cannot see it when it looks. The
         // database then makes this one wait, and refuses it when the other finishes.
         @Test
@@ -384,6 +441,26 @@ class AddSchemeTest extends IntegrationTestBase {
             expectProblem(answer.get(10, TimeUnit.SECONDS), 409, "Scheme already exists");
             assertThat(published("new-loan").get("name").asString()).isEqualTo("Other");
             assertThat(changes()).isEmpty();
+        }
+
+        // A copy holds this lock while it works. The request cannot see what the copy has done when it looks, and has
+        // to wait to save its scheme.
+        @Test
+        void identifierOfSchemeThatCopyRemovesAtTheSameMomentIsRefused() throws Exception {
+            var answer = transactionTemplate.execute(_ -> {
+                jdbcClient.sql("lock table schemes in exclusive mode").update();
+                jdbcClient
+                        .sql(
+                                "insert into scheme_changes (scheme_id, change, scheme) values ('new-loan', 'loaded', '{}')")
+                        .update();
+                var request = CompletableFuture.supplyAsync(() -> send(LOAN));
+                awaitBlockedInsert(request);
+                return request;
+            });
+
+            expectProblem(answer.get(10, TimeUnit.SECONDS), 409, "Identifier already used");
+            get("/v1/schemes/new-loan").expectStatus().isNotFound();
+            assertThat(changes()).hasSize(1);
         }
 
         @Test
@@ -582,6 +659,41 @@ class AddSchemeTest extends IntegrationTestBase {
         }
 
         @Test
+        void eachKindOfOriginIsSavedAndNotShown() {
+            // 500 characters, each of which Java counts as two
+            var longest = "😀".repeat(500);
+            for (var origin : List.of(
+                    "{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\"}",
+                    "{\"kind\": \"validator\", \"reference\": \"https://www.example.com/a page\"}",
+                    "{\"kind\": \"validator\", \"reference\": \"" + longest + "\"}",
+                    "{\"kind\": \"entered-by-hand\", \"reference\": null}",
+                    BY_HAND)) {
+                var scheme = object(SMALLEST);
+                var sent = object(origin);
+                scheme.set("origin", sent);
+
+                send(scheme.toString()).expectStatus().isCreated().expectBody().json(SMALLEST, JsonCompareMode.STRICT);
+
+                assertThat(published("new-grant")).isEqualTo(object(SMALLEST));
+                var held = jdbcClient
+                        .sql("select origin_kind, origin_reference from schemes where id = 'new-grant'")
+                        .query()
+                        .singleRow();
+                assertThat(held).containsEntry("origin_kind", sent.get("kind").asString());
+                assertThat(held)
+                        .containsEntry(
+                                "origin_reference",
+                                sent.hasNonNull("reference")
+                                        ? sent.get("reference").asString()
+                                        : null);
+                jdbcClient.sql("delete from schemes where id = 'new-grant'").update();
+                jdbcClient
+                        .sql("delete from scheme_changes where scheme_id = 'new-grant'")
+                        .update();
+            }
+        }
+
+        @Test
         void whoAddedTheSchemeIsRecordedWithTheSchemeAsPublished() {
             var token = token().roles(Roles.WRITE)
                     .client("funding-admin")
@@ -631,8 +743,17 @@ class AddSchemeTest extends IntegrationTestBase {
                 .uri("/v1/schemes")
                 .headers(headers)
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(body)
+                .bodyValue(withOrigin(body))
                 .exchange();
+    }
+
+    // Adds an origin, unless the test sends one itself or sends something that is not a scheme. The rest is sent
+    // exactly as it was written, because some tests send text that cannot be read.
+    private static String withOrigin(String body) {
+        if (!body.startsWith("{") || body.equals("{}") || body.contains("\"origin\"")) {
+            return body;
+        }
+        return "{\"origin\": " + BY_HAND + "," + body.substring(1);
     }
 
     private List<Error> errors(WebTestClient.ResponseSpec response) {

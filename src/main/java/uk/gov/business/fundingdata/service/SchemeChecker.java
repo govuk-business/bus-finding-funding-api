@@ -15,12 +15,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import uk.gov.business.fundingdata.constants.FundingType;
+import uk.gov.business.fundingdata.constants.OriginKind;
 import uk.gov.business.fundingdata.dto.Amount;
 import uk.gov.business.fundingdata.dto.AreaValue;
 import uk.gov.business.fundingdata.dto.Areas;
 import uk.gov.business.fundingdata.dto.ListValue;
 import uk.gov.business.fundingdata.dto.Lists;
 import uk.gov.business.fundingdata.dto.NewScheme;
+import uk.gov.business.fundingdata.dto.Origin;
 import uk.gov.business.fundingdata.dto.ProblemError;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.jpa.repository.SchemeRepository;
@@ -114,6 +116,7 @@ class SchemeChecker {
         Boolean ownershipExchangeRequired = properties.yesOrNo("ownershipExchangeRequired");
         Boolean followOnInvestmentAvailable = properties.yesOrNo("followOnInvestmentAvailable");
         List<String> eligibility = eligibility(properties);
+        Origin origin = origin(properties);
         String sourceType = fromList(properties, "sourceType", codes(lists.sourceTypes()), false);
         String checkedBy = properties.text("checkedBy");
 
@@ -163,7 +166,7 @@ class SchemeChecker {
                 ownershipExchangeRequired,
                 followOnInvestmentAvailable,
                 eligibility);
-        return new CheckedScheme(scheme, areaCodes, sourceType, checkedBy);
+        return new CheckedScheme(scheme, areaCodes, requireNonNull(origin), sourceType, checkedBy);
     }
 
     private static @Nullable String id(SentProperties properties) {
@@ -275,6 +278,53 @@ class SchemeChecker {
             properties.problem("eligibility", "required", "eligibility must have at least one statement");
         }
         return List.copyOf(eligibility.keySet());
+    }
+
+    // Null if it is not there or there is anything wrong with it.
+    private static @Nullable Origin origin(SentProperties properties) {
+        SentProperties origin = properties.requiredObject("origin");
+        if (origin == null) {
+            return null;
+        }
+        String code = fromList(origin, "kind", Set.copyOf(OriginKind.codes()), true);
+        OriginKind kind = code == null ? null : OriginKind.of(code).orElseThrow();
+        String reference = null;
+        if (kind == null) {
+            // Whether it should have a reference is not known, so nothing is said about one.
+            origin.has("reference");
+        } else if (kind.hasReference()) {
+            reference = reference(origin);
+        } else if (origin.has("reference")) {
+            origin.problem(
+                    "reference",
+                    "only-for-type",
+                    "reference is only for an origin of kind workbook or validator, and this one is " + code);
+        }
+        origin.refuseOthers();
+        return code == null ? null : new Origin(code, reference);
+    }
+
+    private static @Nullable String reference(SentProperties origin) {
+        String reference = origin.requiredText("reference");
+        if (reference == null) {
+            return null;
+        }
+        if (reference.codePointCount(0, reference.length()) > Origin.LONGEST_REFERENCE) {
+            origin.problem(
+                    "reference",
+                    "pattern",
+                    "reference must be at most %d characters".formatted(Origin.LONGEST_REFERENCE));
+        }
+        // References are matched exactly, so one with a space after it would be taken as another source.
+        // The space that does not break a line is common in text copied from a workbook, and strip() leaves it.
+        if (isSpace(reference.codePointAt(0)) || isSpace(reference.codePointBefore(reference.length()))) {
+            origin.problem("reference", "pattern", "reference must not begin or end with a space");
+        }
+        return reference;
+    }
+
+    private static boolean isSpace(int character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character);
     }
 
     private static void checkDetailsAreForType(SentProperties properties, @Nullable String type) {

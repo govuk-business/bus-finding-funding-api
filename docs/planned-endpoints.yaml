@@ -151,7 +151,7 @@ paths:
       description: |-
         Adds a new scheme. Send the whole scheme in the format the API publishes, with its `origin`. Requires role `FUNDING_DATA__RW`.
 
-        This is built (FF-233), apart from two things. `origin` is refused as a property the API does not recognise until FF-236 is built. The `ETag` header comes with FF-234.
+        This is built (FF-233 and FF-236), apart from the `ETag` header, which comes with FF-234.
 
         Every rule is checked before anything is saved, and every problem is reported in one response. The rules are:
 
@@ -163,10 +163,11 @@ paths:
         - `reviewBy` is not before `checkedOn`.
         - `replacedBy` names another scheme that exists.
         - `eligibility` has at least one statement, and no more than 100.
+        - `origin` says where the scheme came from: a `workbook` or the `validator`, with a `reference` of at most 500 characters that does not begin or end with a space, or `entered-by-hand`, without one.
         - Text values are not empty or only spaces, no list holds the same value twice, and no property is sent that the API does not recognise.
         - `areas.countries` and `areas.regions` are given by name, and `areas.localAuthorities` by the code of a district or unitary authority, as they are published. To cover a whole county, list its districts: `GET /v1/lists` gives the districts in each county.
 
-        A scheme that passes these checks, but has an ID that is already used, is refused with 409.
+        A scheme that passes these checks, but has an ID that is already used, is refused with 409. So is one with the ID of a scheme that is no longer held, because its history is kept.
 
         A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
 
@@ -278,7 +279,7 @@ paths:
         '403':
           "$ref": "#/components/responses/NeedsWriteRole"
         '409':
-          description: The scheme passes every check, but its ID is already used. Nothing was saved.
+          description: The scheme passes every check, but its ID is already used, or was used by a scheme that is no longer held. Nothing was saved.
           content:
             application/problem+json:
               schema:
@@ -798,13 +799,15 @@ paths:
       tags:
       - Origins
       operationId: listSchemeOrigins
-      x-status: planned
-      x-story: FF-236
       summary: List where schemes came from
       description: |-
         Returns what the API holds about each scheme but does not publish: its version, its origin, how it was found and who last checked it. Returns every scheme, or those matching all the filters. Use it to find the schemes that came from one workbook, or with `id` to show one scheme on a form. Requires role `FUNDING_DATA__RW`.
 
+        Each filter can be given once, and must have a value.
+
         Schemes already held when origins were added have the origin `workbook`, `one-platform-workbook`.
+
+        This is built (FF-236). The match between `version` and the `ETag` header comes with FF-234.
       security:
       - token: []
       parameters:
@@ -813,6 +816,7 @@ paths:
         description: The scheme's identifier. If there is no such scheme, the list is empty.
         schema:
           type: string
+          minLength: 1
           example: example-growth-loan
       - name: kind
         in: query
@@ -828,6 +832,7 @@ paths:
         description: The source's own reference, matched exactly.
         schema:
           type: string
+          minLength: 1
           example: one-platform-workbook
       responses:
         '200':
@@ -859,16 +864,16 @@ paths:
                     kind: workbook
                     reference: one-platform-workbook
         '400':
-          description: A filter is not recognised or has a value that is not allowed.
+          description: A filter is not recognised, has no value, has a value that is not allowed, or is given more than once.
           content:
             application/problem+json:
               schema:
                 "$ref": "#/components/schemas/Problem"
               example:
                 type: about:blank
-                title: Unknown filter
+                title: Invalid filter
                 status: 400
-                detail: An example of a filter that is not recognised
+                detail: kind must be one of workbook, validator, entered-by-hand
         '401':
           "$ref": "#/components/responses/NotRecognised"
         '403':
@@ -1502,7 +1507,6 @@ components:
       - statuses
       - supportSpeeds
     Origin:
-      x-status: planned
       description: Where a scheme came from. It is set when the scheme is added and never changes, even if the page it came from moves. It is not part of the published format. It is not the same as `sourceType`.
       oneOf:
       - "$ref": "#/components/schemas/WorkbookOrigin"
@@ -1516,7 +1520,6 @@ components:
           entered-by-hand: "#/components/schemas/HandOrigin"
     WorkbookOrigin:
       type: object
-      x-status: planned
       description: Loaded from a workbook through the Funding admin.
       required:
       - kind
@@ -1530,11 +1533,10 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: A name for the workbook that stays the same from one upload to the next. Every scheme from the workbook has the same one.
+          description: A name for the workbook that stays the same from one upload to the next. Every scheme from the workbook has the same one. No space at the start or end.
           example: one-platform-workbook
     ValidatorOrigin:
       type: object
-      x-status: planned
       description: Read from a funding page by the validator, and approved by a person.
       required:
       - kind
@@ -1548,11 +1550,10 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: The address of the page when it was read. If the page moves, change the scheme's `url`. The origin stays as a record of where it was found.
+          description: The address of the page when it was read. If the page moves, change the scheme's `url`. The origin stays as a record of where it was found. No space at the start or end.
           example: https://www.example.org/growth-loan
     HandOrigin:
       type: object
-      x-status: planned
       description: Typed into the Funding admin.
       required:
       - kind
@@ -1561,6 +1562,9 @@ components:
           type: string
           enum:
           - entered-by-hand
+        reference:
+          type: 'null'
+          description: There is none. `null` means the same as leaving it out.
     SentScheme:
       description: The published format, as it is sent. Unlike a scheme that is read, its `areas` and `amount` can have no property that is not described here.
       allOf:
@@ -1785,7 +1789,6 @@ components:
           description: The scheme as it was published after this change. It has the format of `Scheme` at that time, which may not be the format now.
     SchemeOrigins:
       type: object
-      x-status: planned
       required:
       - count
       - schemes
@@ -1799,7 +1802,6 @@ components:
             "$ref": "#/components/schemas/SchemeOrigin"
     SchemeOrigin:
       type: object
-      x-status: planned
       description: A scheme, its version, and what is held about it but not published.
       required:
       - id
@@ -1816,7 +1818,8 @@ components:
           type: string
         version:
           type: integer
-          minimum: 1
+          minimum: 0
+          description: The number of the newest version in the scheme's history. It is 0 only for a scheme that was put in the database by hand and has no history.
         origin:
           "$ref": "#/components/schemas/Origin"
         sourceType:

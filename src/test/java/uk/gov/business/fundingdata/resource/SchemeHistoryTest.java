@@ -55,7 +55,8 @@ class SchemeHistoryTest extends IntegrationTestBase {
               "amount": {"max": 5000},
               "eligibility": ["Based in the North West"],
               "sourceType": "flagship-national",
-              "checkedBy": "Example checker"
+              "checkedBy": "Example checker",
+              "origin": {"kind": "entered-by-hand"}
             }""";
 
     @Autowired
@@ -276,6 +277,21 @@ class SchemeHistoryTest extends IntegrationTestBase {
             });
 
             assertThat(second.get(10, TimeUnit.SECONDS)).isZero();
+            assertThat(history(schemeIds().getFirst()).get("count").asInt()).isEqualTo(1);
+        }
+
+        // The time of a change is when it was recorded. Its transaction can begin long before, if it has to wait.
+        @Test
+        void withTheTimeEachWasRecorded() {
+            transactionTemplate.executeWithoutResult(_ -> {
+                jdbcClient.sql("select pg_sleep(0.05)").query().listOfRows();
+                recordLoaded();
+                assertThat(jdbcClient
+                                .sql("select count(*) from scheme_changes where changed_at < now() + interval '50 ms'")
+                                .query(Long.class)
+                                .single())
+                        .isZero();
+            });
             assertThat(history(schemeIds().getFirst()).get("count").asInt()).isEqualTo(1);
         }
 

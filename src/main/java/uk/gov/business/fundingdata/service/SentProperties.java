@@ -145,6 +145,11 @@ final class SentProperties {
         return new SentProperties(value, pointer(name), problems);
     }
 
+    @Nullable SentProperties requiredObject(String name) {
+        requireSent(name);
+        return object(name);
+    }
+
     /** Whether a property was sent with a value, even one that is wrong. */
     boolean has(String name) {
         return value(name) != null;

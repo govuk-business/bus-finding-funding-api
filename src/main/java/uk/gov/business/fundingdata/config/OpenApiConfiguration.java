@@ -3,6 +3,7 @@ package uk.gov.business.fundingdata.config;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Discriminator;
 import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -18,8 +19,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import uk.gov.business.fundingdata.constants.OriginKind;
 import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.NewScheme;
+import uk.gov.business.fundingdata.dto.Origin;
 
 /**
  * The parts of the OpenAPI specification that are not produced from the endpoints. The specification is
@@ -37,7 +40,7 @@ public class OpenApiConfiguration {
     private static final String DESCRIPTION = """
             A proof of concept for GOV.UK Business. It holds pilot data from the One Platform schema workbook, which is still being checked, so check the details with the provider before relying on them.
 
-            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add them and read their history. The client that asked for a scheme can cache it for 5 minutes.
+            You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. For now, tokens are only given to GOV.UK Business services. A token with the role `FUNDING_DATA__RO` can read the schemes. A token with the role `FUNDING_DATA__RW` can also add them, and read their history and where they came from. The client that asked for a scheme can cache it for 5 minutes.
 
             New optional fields may be added to version 1 without notice, so ignore any field you do not recognise. Changes that would break existing clients will be made in a new version.""";
 
@@ -78,9 +81,84 @@ public class OpenApiConfiguration {
 
             var newScheme = specification.getComponents().getSchemas().get(NewScheme.class.getSimpleName());
             newScheme.addAllOfItem(object(Map.of(
-                    "areas", orNothing(closed("Areas")), "amount", orNothing(amount), "eligibility", eligibility)));
+                    "areas",
+                    orNothing(closed("Areas")),
+                    "amount",
+                    orNothing(amount),
+                    "eligibility",
+                    eligibility,
+                    "origin",
+                    closed("Origin"))));
             newScheme.setUnevaluatedProperties(NOTHING_ELSE);
         };
+    }
+
+    /** Describes an origin as one of three kinds, because only a scheme entered by hand has no reference. */
+    @Bean
+    public GlobalOpenApiCustomizer kindsOfOrigin() {
+        return specification -> {
+            var schemas = specification.getComponents().getSchemas();
+            schemas.put(
+                    "WorkbookOrigin",
+                    origin(OriginKind.WORKBOOK, "Loaded from a workbook through the Funding admin.")
+                            .addProperty(
+                                    "reference",
+                                    reference(
+                                                    "A name for the workbook that stays the same from one upload to the next. "
+                                                            + "Every scheme from the workbook has the same one. No space at the start or end.")
+                                            .example("one-platform-workbook"))
+                            .addRequiredItem("reference"));
+            schemas.put(
+                    "ValidatorOrigin",
+                    origin(OriginKind.VALIDATOR, "Read from a funding page by the validator, and approved by a person.")
+                            .addProperty(
+                                    "reference",
+                                    reference(
+                                                    "The address of the page when it was read. If the page moves, change the "
+                                                            + "scheme's `url`. The origin stays as a record of where it was found. No space at the start or end.")
+                                            .example("https://www.example.org/growth-loan"))
+                            .addRequiredItem("reference"));
+            schemas.put(
+                    "HandOrigin",
+                    origin(OriginKind.ENTERED_BY_HAND, "Typed into the Funding admin.")
+                            .addProperty(
+                                    "reference",
+                                    ofType("null")
+                                            .description("There is none. `null` means the same as leaving it out.")));
+
+            var kinds = new Discriminator().propertyName("kind");
+            var origin = new JsonSchema()
+                    .description(
+                            "Where a scheme came from. It is set when the scheme is added and never changes, even if "
+                                    + "the page it came from moves. It is not part of the published format. It is not the same "
+                                    + "as `sourceType`.");
+            Map.of(
+                            OriginKind.WORKBOOK, "WorkbookOrigin",
+                            OriginKind.VALIDATOR, "ValidatorOrigin",
+                            OriginKind.ENTERED_BY_HAND, "HandOrigin")
+                    .entrySet()
+                    .stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(kind -> {
+                        var reference = "#/components/schemas/" + kind.getValue();
+                        origin.addOneOfItem(new JsonSchema().$ref(reference));
+                        kinds.mapping(kind.getKey().getCode(), reference);
+                    });
+            origin.setDiscriminator(kinds);
+            schemas.put(Origin.class.getSimpleName(), origin);
+        };
+    }
+
+    private static Schema<?> origin(OriginKind kind, String description) {
+        var schema = ofType("object").description(description);
+        var code = new JsonSchema();
+        code.types(new LinkedHashSet<>(List.of("string")));
+        code.setEnum(List.of(kind.getCode()));
+        return schema.addProperty("kind", code).addRequiredItem("kind");
+    }
+
+    private static Schema<?> reference(String description) {
+        return ofType("string").minLength(1).maxLength(Origin.LONGEST_REFERENCE).description(description);
     }
 
     private static Schema<?> closed(String name) {

@@ -110,7 +110,7 @@ class RequestLogTest extends IntegrationTestBase {
         String scheme = """
                 {"id": "logged-grant", "type": "grant", "name": "Sent-name", "provider": "Example",
                  "summary": "Example", "url": "https://www.example.com", "status": "%s", "checkedOn": "2026-12-01",
-                 "eligibility": ["Example"]}""";
+                 "eligibility": ["Example"], "origin": {"kind": "entered-by-hand"}}""";
         // Added, refused because it is already there, refused for a mistake, and refused as it is not JSON
         addScheme("add-logged", "sent.person@dsit.gov.uk", scheme.formatted("open"), 201);
         addScheme("exists-logged", "sent.person@dsit.gov.uk", scheme.formatted("open"), 409);

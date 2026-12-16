@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.business.fundingdata.constants.OriginKind;
 
 class OpenApiDocsTest extends IntegrationTestBase {
 
@@ -102,7 +103,8 @@ class OpenApiDocsTest extends IntegrationTestBase {
 
         assertThat(scheme.get("type").asString()).isEqualTo("http");
         assertThat(scheme.get("scheme").asString()).isEqualTo("bearer");
-        for (var path : List.of("/v1/schemes", "/v1/schemes/{id}", "/v1/schemes/{id}/history", "/v1/lists")) {
+        for (var path : List.of(
+                "/v1/schemes", "/v1/schemes/{id}", "/v1/schemes/{id}/history", "/v1/scheme-origins", "/v1/lists")) {
             var operation = spec.get("paths").get(path).get("get");
 
             assertThat(operation.get("security").toString()).isEqualTo("""
@@ -116,11 +118,12 @@ class OpenApiDocsTest extends IntegrationTestBase {
         var paths = specification().get("paths");
         var typeScriptPaths = typeScriptSpecification().get("paths");
 
-        // The lists and the history are published by this API only: they were added after it replaced the
+        // The lists, the history and the origins are published by this API only: they were added after it replaced the
         // TypeScript API. A path that is on one side and not named here fails, so a difference is always a decision.
         var expectedPaths = new ArrayList<>(typeScriptPaths.propertyNames());
         expectedPaths.add("/v1/lists");
         expectedPaths.add("/v1/schemes/{id}/history");
+        expectedPaths.add("/v1/scheme-origins");
         assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedPaths);
 
         for (var path : typeScriptPaths.propertyNames()) {
@@ -196,6 +199,47 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(scheme.has("$ref")).isFalse();
     }
 
+    @Test
+    void specificationSaysWhichOriginsHaveReference() {
+        var schemas = specification().at("/components/schemas");
+
+        assertThat(references(schemas.at("/Origin/oneOf")).toList())
+                .containsExactly(
+                        "#/components/schemas/WorkbookOrigin",
+                        "#/components/schemas/ValidatorOrigin",
+                        "#/components/schemas/HandOrigin");
+        assertThat(schemas.at("/Origin/discriminator/propertyName").asString()).isEqualTo("kind");
+        assertThat(schemas.at("/Origin/discriminator/mapping").propertyNames())
+                .containsExactlyInAnyOrderElementsOf(OriginKind.codes());
+        assertThat(schemas.get("Origin").has("properties")).isFalse();
+
+        for (var name : List.of("WorkbookOrigin", "ValidatorOrigin")) {
+            assertThat(strings(schemas.at("/" + name + "/required")))
+                    .describedAs(name)
+                    .containsExactlyInAnyOrder("kind", "reference");
+            assertThat(schemas.at("/" + name + "/properties/reference/maxLength")
+                            .asInt())
+                    .isEqualTo(500);
+        }
+        assertThat(strings(schemas.at("/HandOrigin/required"))).containsExactly("kind");
+        // It has no reference, and null means the same as leaving it out
+        assertThat(schemas.at("/HandOrigin/properties").propertyNames()).containsExactlyInAnyOrder("kind", "reference");
+        assertThat(schemas.at("/HandOrigin/properties/reference/type").asString())
+                .isEqualTo("null");
+
+        // It must be sent, and is not published
+        assertThat(strings(schemas.at("/NewScheme/required"))).containsExactly("origin");
+        assertThat(schemas.at("/Scheme/properties").has("origin")).isFalse();
+        assertThat(strings(schemas.at("/SchemeOrigin/required")))
+                .containsExactlyInAnyOrder("id", "name", "status", "version", "origin");
+        for (var name : List.of("sourceType", "checkedBy")) {
+            assertThat(strings(schemas.at("/SchemeOrigin/properties/" + name + "/type")))
+                    .describedAs(name)
+                    .containsExactlyInAnyOrder("string", "null");
+        }
+        assertThat(strings(schemas.at("/SchemeOrigins/required"))).containsExactlyInAnyOrder("count", "schemes");
+    }
+
     // Only what is sent is closed. What is read stays open, because properties may be added to it.
     @Test
     void specificationLimitsSchemeThatIsSentAndNotOneThatIsRead() {
@@ -221,12 +265,16 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(sent.at("/eligibility/minItems").asInt()).isEqualTo(1);
         assertThat(sent.at("/eligibility/maxItems").asInt()).isEqualTo(100);
 
+        assertThat(sent.at("/origin")).hasToString("""
+                {"allOf":[{"$ref":"#/components/schemas/Origin"}],"unevaluatedProperties":false}""");
+
         for (var held : List.of("sourceType", "checkedBy")) {
             var types = newScheme.at("/allOf").findValue(held).at("/type");
             assertThat(strings(types)).describedAs(held).containsExactlyInAnyOrder("string", "null");
         }
 
-        for (var read : List.of("Scheme", "Areas", "Amount")) {
+        for (var read :
+                List.of("Scheme", "Areas", "Amount", "Origin", "WorkbookOrigin", "ValidatorOrigin", "HandOrigin")) {
             assertThat(schemas.at("/" + read).has("unevaluatedProperties")).isFalse();
             assertThat(schemas.at("/" + read).has("additionalProperties")).isFalse();
         }

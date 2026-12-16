@@ -22,6 +22,7 @@ This README is the reference for settings, commands and tokens.
 | `POST /v1/schemes` | Adds a scheme. Needs a token with the write role. See [Add a scheme](#add-a-scheme) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
 | `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
+| `/v1/scheme-origins` | Where each scheme came from, and what else is held but not published. Filter with `id`, `kind` and `reference`. Needs a token with the write role. See [Where schemes came from](#where-schemes-came-from) |
 | `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Needs a token |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/docs` | Documentation, using Swagger UI |
@@ -31,11 +32,11 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
-- Adding a scheme, and reading the history of one, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so both can be done only on a laptop.
+- Adding a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so these can be done only on a laptop.
 - Changing and closing schemes are not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes them.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
-- The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme is not cached at all, because it holds personal data.
+- The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme, and where schemes came from, are not cached at all, because they can hold personal data.
 - Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
 
 ## How the code is organised
@@ -286,13 +287,15 @@ curl -X POST http://localhost:8080/v1/schemes \
     "url": "https://www.example.com/grant",
     "status": "open",
     "checkedOn": "2026-12-15",
-    "eligibility": ["Based in the United Kingdom"]
+    "eligibility": ["Based in the United Kingdom"],
+    "origin": { "kind": "entered-by-hand" }
   }'
 ```
 
 - The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. It refuses a request without one.
 - Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
-- A scheme with an ID that is already used is refused with status 409.
+- `origin` says where the scheme came from, and is required. See [Where schemes came from](#where-schemes-came-from).
+- A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that a copy removed, because its history is kept.
 - Each scheme added is recorded in its history, with the service, the token's identifier, the person and the time.
 
 ## See the history of a scheme
@@ -309,6 +312,29 @@ curl http://localhost:8080/v1/schemes/my-test-grant/history \
 - A scheme that was put in the database by an import has a first version of kind `loaded`, with nobody named.
 - The example schemes from the getting started guide have no versions, because they are put straight into the database. To record them, run `select record_loaded_schemes();` in the database.
 - The history cannot be changed or removed through the API.
+
+## Where schemes came from
+
+Every scheme has an origin: the kind of source it came from, and that source's own reference for it. It is set when the scheme is added and never changes. It is there so that an update from one source cannot change schemes that came from another.
+
+| `kind` | `reference` |
+| ------ | ----------- |
+| `workbook` | A name for the workbook that stays the same from one upload to the next |
+| `validator` | The address of the page the scheme was read from |
+| `entered-by-hand` | None |
+
+To find the schemes that came from one workbook:
+
+```sh
+curl "http://localhost:8080/v1/scheme-origins?kind=workbook&reference=one-platform-workbook" \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)"
+```
+
+- It also gives each scheme's version, `sourceType` and `checkedBy`. None of these is in the published format.
+- It needs the write role, because `checkedBy` can be a person's name.
+- Each filter can be given once. A scheme must match all of them.
+- `origin` is not the same as `sourceType`, which says how the scheme was found, for example whether it is a flagship national scheme.
+- Every scheme that was held before origins were recorded, and every scheme that `scripts/copy-schemes.sh` loads, has the origin `workbook`, `one-platform-workbook`.
 
 ## Run it in Docker
 
@@ -381,7 +407,7 @@ TARGET_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-
 scripts/copy-schemes.sh
 ```
 
-**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. Its history is kept. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added through this API on Heroku, do not run the copy there again.
+**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost. Its history is kept. Every scheme in the target then has the workbook as its origin. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added through this API on Heroku, do not run the copy there again.
 
 The two APIs have separate databases. The TypeScript API's database is not shared or moved, so Find funding can be moved back to that API at any time while it exists. Its schemes are reloaded each time it is deployed, so copy them again after that if they have changed.
 
@@ -389,7 +415,7 @@ The two APIs have separate databases. The TypeScript API's database is not share
 
 The tables are the TypeScript API's, with one more, `scheme_changes`, which holds the history of each scheme. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
 
-To change the tables or a fixed list, add a new file, named with the next number, for example `V7__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
+To change the tables or a fixed list, add a new file, named with the next number, for example `V8__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
 
 Migrations run in the release step, not when the API starts:
 
@@ -407,7 +433,7 @@ It logs a few lines when it starts, the details of any unexpected error, and **o
 | ----- | ------------- |
 | `http.request.id` | The request's identifier, also on every other line logged during the request. Taken from the `X-Request-Id` header, which Heroku's router and Find funding send, or made up if there is none. Sent back in the same header |
 | `http.request.method`, `url.path`, `url.query` | What was asked for. Only the scheme filters (`type`, `sector`, `purpose`) are kept from the query, so a token or anything else sent in the address by mistake is not logged |
-| `labels.query_parts_left_out` | How many parts of the query were not scheme filters and so were left out, such as a token sent in the address by mistake, or a part whose name could not be read. Only there when something was left out. Their text is never logged |
+| `labels.query_parts_left_out` | How many parts of the query were not scheme filters and so were left out, such as the filters of `/v1/scheme-origins`, a token sent in the address by mistake, or a part whose name could not be read. Only there when something was left out. Their text is never logged |
 | `http.response.status_code` | The status the API answered with |
 | `event.duration` | How long the API took, in nanoseconds |
 | `user.name`, `token.id` | The client the token was issued to (its `sub`), and the token's own identifier (its `jti`), when the token was valid. Each is left out when the token does not have it, or there was no valid token |
