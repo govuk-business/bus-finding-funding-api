@@ -52,6 +52,7 @@ The steps above apply, and also:
 - Take the person from the `X-Changed-By` header and the service from the token, with `ChangedBy`, and record the change in the same transaction as the change itself. There must never be a change without a record of it.
 - Check everything that was sent before saving anything, and report every problem together, with `SentProperties`. Do not rely on the database to refuse bad data: its errors would reach the client as a failure of the API.
 - Never log what was sent or the person's email address, which is personal data.
+- If you record anything else about a person, add it to `SchemeHistoryRepository.removePersonalData` as well, and to [Personal data](docs/architecture.md#personal-data).
 - Any request that is not a read needs the write role. `ResourceServerConfiguration` checks that before the request is read, whatever the endpoint says. State the role on the endpoint as well.
 - In the tests, check that a request that is refused has saved nothing.
 

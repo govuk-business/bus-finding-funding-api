@@ -227,6 +227,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
 | `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
 | `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it on Heroku |
+| `PERSONAL_DATA_KEPT_FOR` | How long the history of a scheme keeps the work email address of the person who made each change, and the name of whoever last checked the scheme. `P2Y`, two years, unless set. Write it as years or months, such as `P18M`. What is removed cannot be put back, so the API does not start if it is less than a month. See [Personal data](docs/architecture.md#personal-data) |
 | `LOG_FORMAT` | The format logs are written in: `ecs` unless set. See [Logs](#logs) |
 | `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
 | `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the API was built from, shown at `/info`. The container image sets them |
@@ -427,6 +428,7 @@ curl http://localhost:8080/v1/schemes/my-test-grant/history \
 - A scheme that was put in the database by an import has a first version of kind `loaded`, with nobody named.
 - The example schemes from the getting started guide have no versions, because they are put straight into the database. To record them, run `select record_loaded_schemes();` in the database.
 - The history cannot be changed or removed through the API.
+- Two years after a change, the API removes the person's email address and `checkedBy` from its version. The rest of the version is kept.
 
 ## Where schemes came from
 
@@ -560,6 +562,8 @@ For example:
 ```
 
 It also logs a warning each time it refuses a token that carries [the write role](#the-write-role) from a key that is not allowed to carry it. The line has the request's identifier, the key's fingerprint in `labels.key_fingerprint`, and `user.name` and `token.id` as above.
+
+It writes a line each time it looks for personal data that is due to be removed from the history, with the number of records it was removed from, and an error if that fails. The [runbook](docs/runbook.md#check-that-personal-data-is-being-removed) says how to check it.
 
 The API never logs a token, any other request header, or the caller's IP address, which is personal data. Where IP addresses are needed, for example to look into an attack, they come from the platform's own logs: Heroku's router now, and the load balancer on AWS. Health checks that pass are not logged, because a load balancer makes them every few seconds. `RequestLogTest` checks all of this.
 

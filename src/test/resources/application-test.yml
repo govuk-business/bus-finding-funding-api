@@ -2,6 +2,11 @@
 # make their own key pair and sign their own tokens (see JwtAuthorisationHelper).
 DATABASE_SSL_MODE: disable
 
+funding-data:
+  personal-data:
+    # Not while the tests run. The tests remove it themselves.
+    first-removal-after: 1d
+
 server:
   shutdown: immediate
 

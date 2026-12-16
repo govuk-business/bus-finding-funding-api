@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -36,6 +37,8 @@ class ReleaseStepTest {
     @Test
     void releaseStepStartsWithoutTokenPublicKeyAndRunsTheMigrations() {
         assertThat(context.getBeansOfType(SecurityFilterChain.class)).isEmpty();
+        // It runs no tasks of its own, such as removing personal data.
+        assertThat(context.getBeansOfType(ScheduledTaskHolder.class)).isEmpty();
 
         var migrations = jdbcClient
                 .sql("select count(*) from flyway_schema_history where success")

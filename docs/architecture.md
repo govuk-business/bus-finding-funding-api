@@ -124,7 +124,7 @@ erDiagram
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
-- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. Rows are only ever added, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so do every later migration and `scripts/copy-schemes.sh`.
+- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. No row is ever deleted, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so do every later migration and `scripts/copy-schemes.sh`.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
 The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
@@ -137,7 +137,11 @@ The name of whoever last checked a scheme with its provider (`checkedBy`) is fre
 
 - **Why the address is held:** to show who approved what was published.
 - **Who can see it:** a service whose token has the write role, and anyone who can read the database. It is never written to the logs.
-- **How long it is kept:** to be agreed with the data owner, and put in place, before any key can change schemes on Heroku. The proposal is two years after the change. The address is then removed, and the rest of the record is kept. The table now insists on an address for every change made through the API, so a migration must allow for one that has been removed. The same decision should cover `checkedBy`.
+- **How long it is kept:** two years after the change. The address is then removed from the history, and so is `checkedBy`. The rest of the record is kept. The scheme itself keeps `checkedBy`, which says who last checked the details it has now, until the next check replaces it.
+- **Who agreed that:** the Lead Technical Architect for GOV.UK Business, on 16 December 2026. The owner of the funding data is not yet named ([GDSBU-131](https://gov-uk.atlassian.net/browse/GDSBU-131)), and should confirm it.
+- **How it is removed:** `service/PersonalDataRemover` runs a minute after the API starts, and every six hours after that. It logs how many records it removed something from, and never what. The time is the `PERSONAL_DATA_KEPT_FOR` setting. `personal_data_removed_at` in `scheme_changes` says when it was done. Without it, the database refuses a change that names nobody.
+- **A name that has been removed does not come back by itself.** `record_loaded_schemes()` does not take its absence for a change. If the scheme does change, its new record has the name from the scheme, and is kept for two years in its turn.
+- **Backups** hold the addresses too, for as long as each backup is kept. The [runbook](runbook.md#backups) says how long that is.
 
 ### Why the SQL builds the JSON
 
@@ -215,7 +219,7 @@ For the prototype it runs on Heroku, as the app `govuk-business-funding-data`, b
 
 ## How it is tested
 
-The tests start the whole API and call it over HTTP, against a real Postgres database in Docker. There is no in-memory database and nothing is mocked: the SQL relies on Postgres, and the most likely mistakes are in how the parts fit together.
+The tests start the whole API and call it over HTTP, against a real Postgres database in Docker. There is no in-memory database, because the SQL relies on Postgres, and the most likely mistakes are in how the parts fit together. A part is replaced in a test only to cause something that cannot be caused from outside, such as a failure of the database.
 
 Three things are worth knowing:
 

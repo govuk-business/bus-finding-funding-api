@@ -1,6 +1,7 @@
 package uk.gov.business.fundingdata.jpa.repository;
 
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -12,11 +13,13 @@ import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingdata.dto.SchemeVersion;
 
-/** Reads the record of each change to a scheme. {@link SchemeWriter} writes it. */
+/**
+ * Reads the record of each change to a scheme, and removes personal data from it. {@link SchemeWriter} writes it.
+ */
 @Repository
 public class SchemeHistoryRepository {
 
-    // A version's number is its place among the scheme's records. They are only ever added, so it never changes.
+    // A version's number is its place among the scheme's records. None is ever deleted, so it never changes.
     private static final String HISTORY_SQL = """
             select row_number() over (order by id) as version, change, changed_at, service, token_id, person,
               change_set_id, source_type, checked_by, scheme
@@ -53,6 +56,20 @@ public class SchemeHistoryRepository {
                 .param("ids", ids.toArray(String[]::new))
                 .query(String.class)
                 .set();
+    }
+
+    /**
+     * Removes the work email address of the person who made each change, and the name of whoever last checked the
+     * scheme, from the records that are at least this old. The rest of each record is kept, and so is the scheme.
+     *
+     * @return how many records they were removed from
+     */
+    public int removePersonalData(Period age) {
+        return jdbcClient.sql("""
+                        update scheme_changes
+                        set person = null, checked_by = null, personal_data_removed_at = now()
+                        where (person is not null or checked_by is not null)
+                          and changed_at <= now() - cast(:age as interval)""").param("age", age.toString()).update();
     }
 
     /** Every version of a scheme, newest first. Empty if no change to it has been recorded. */

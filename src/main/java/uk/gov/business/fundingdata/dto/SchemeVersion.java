@@ -41,7 +41,8 @@ public record SchemeVersion(
         @Schema(description = "The identifier of the token that made the change. Left out for `loaded`.") @Nullable String tokenId,
 
         @Schema(
-                description = "The work email address sent in `X-Changed-By`. Left out for `loaded`.",
+                description = "The work email address sent in `X-Changed-By`. Left out for `loaded`, and "
+                        + "once it has been removed, two years after the change.",
                 format = "email",
                 example = "sam.jones@dsit.gov.uk")
         @Nullable String person,
@@ -50,7 +51,10 @@ public record SchemeVersion(
 
         @Schema(description = "How the scheme was found, after this change.") @Nullable String sourceType,
 
-        @Schema(description = "Who last checked the details with the provider, after this change.") @Nullable String checkedBy,
+        @Schema(
+                description =
+                        "Who last checked the details with the provider, after this change. Left out once it has been removed, two years after the change.")
+        @Nullable String checkedBy,
 
         @Schema(
                 implementation = Object.class,
