@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -11,7 +13,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -118,8 +125,48 @@ class OriginResourceTest extends IntegrationTestBase {
                      "origin": {"kind": "entered-by-hand"}}"""));
         }
 
+        // In a database of its own, taken to the version before, as Heroku's is when this is deployed.
         @Test
-        void schemesHeldBeforeOriginsCameFromTheWorkbook() {
+        void schemesHeldBeforeOriginsAreGivenTheWorkbookByTheMigration(
+                @Value("${spring.datasource.url}") String url,
+                @Value("${spring.datasource.username}") String username,
+                @Value("${spring.datasource.password}") String password) {
+            var ownUrl = url.replaceFirst("/funding_test\\b", "/before_origins");
+            assertThat(ownUrl).isNotEqualTo(url);
+            var database = new DriverManagerDataSource(ownUrl, username, password);
+            var client = JdbcClient.create(database);
+            var flyway = Flyway.configure().dataSource(database).locations("classpath:db/migration");
+            jdbcClient.sql("create database before_origins").update();
+            try {
+                flyway.target("6").load().migrate();
+                new ResourceDatabasePopulator(new ClassPathResource("db/example-schemes.sql")).execute(database);
+                client.sql("select record_loaded_schemes()").query().singleRow();
+                var held =
+                        client.sql("select * from schemes order by id").query().listOfRows();
+                var history = client.sql("select * from scheme_changes order by id");
+                var recorded = history.query().listOfRows().toString();
+                assertThat(held).isNotEmpty();
+
+                flyway.target("7").load().migrate();
+
+                var workbook =
+                        Map.<String, Object>of("origin_kind", "workbook", "origin_reference", "one-platform-workbook");
+                assertThat(client.sql("select * from schemes order by id")
+                                .query()
+                                .listOfRows())
+                        .hasSameSizeAs(held)
+                        .allSatisfy(scheme -> assertThat(scheme).containsAllEntriesOf(workbook))
+                        .extracting(scheme -> scheme.get("id"))
+                        .containsExactlyElementsOf(
+                                held.stream().map(scheme -> scheme.get("id")).toList());
+                assertThat(history.query().listOfRows()).hasToString(recorded);
+            } finally {
+                jdbcClient.sql("drop database before_origins with (force)").update();
+            }
+        }
+
+        @Test
+        void schemesLoadedWithNoOriginCameFromTheWorkbook() {
             assertThat(one("example-growth-loan").get("origin"))
                     .isEqualTo(
                             jsonMapper.readTree("{\"kind\": \"workbook\", \"reference\": \"one-platform-workbook\"}"));
