@@ -443,6 +443,26 @@ class AddSchemeTest extends IntegrationTestBase {
             assertThat(changes()).isEmpty();
         }
 
+        // A copy holds this lock while it works. The request cannot see what the copy has done when it looks, and has
+        // to wait to save its scheme.
+        @Test
+        void identifierOfSchemeThatCopyRemovesAtTheSameMomentIsRefused() throws Exception {
+            var answer = transactionTemplate.execute(_ -> {
+                jdbcClient.sql("lock table schemes in exclusive mode").update();
+                jdbcClient
+                        .sql(
+                                "insert into scheme_changes (scheme_id, change, scheme) values ('new-loan', 'loaded', '{}')")
+                        .update();
+                var request = CompletableFuture.supplyAsync(() -> send(LOAN));
+                awaitBlockedInsert(request);
+                return request;
+            });
+
+            expectProblem(answer.get(10, TimeUnit.SECONDS), 409, "Identifier already used");
+            get("/v1/schemes/new-loan").expectStatus().isNotFound();
+            assertThat(changes()).hasSize(1);
+        }
+
         @Test
         void eachProblemInListIsReportedAtThePositionItWasSentIn() {
             var scheme =
