@@ -21,6 +21,7 @@ This README is the reference for settings, commands and tokens.
 | `/v1/schemes` | Lists the schemes. Filter with `type`, `sector` and `purpose`, repeating a filter to match any of its values, for example `?type=loan&type=grant`. Needs a token |
 | `POST /v1/schemes` | Adds a scheme. Needs a token with the write role. See [Add a scheme](#add-a-scheme) |
 | `PUT /v1/schemes/{id}` | Changes or closes a scheme. Needs a token with the write role. See [Change or close a scheme](#change-or-close-a-scheme) |
+| `POST /v1/scheme-changes` | Checks or saves several changes to schemes as one set. Needs a token with the write role. See [Send several changes as one set](#send-several-changes-as-one-set) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
 | `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
 | `/v1/scheme-origins` | Where each scheme came from, and what else is held but not published. Filter with `id`, `kind` and `reference`. Needs a token with the write role. See [Where schemes came from](#where-schemes-came-from) |
@@ -34,7 +35,6 @@ This README is the reference for settings, commands and tokens.
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
 - Adding or changing a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so these can be done only on a laptop.
-- Sending several changes as one set is not built yet. [Planned endpoints](docs/planned-endpoints.yaml) describes it.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
 - The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme, and where schemes came from, are not cached at all, because they can hold personal data.
@@ -371,6 +371,48 @@ curl -X PUT http://localhost:8080/v1/schemes/my-test-grant \
 - `sourceType` and `checkedBy` are not in the published format, so they are kept as they are if they are left out. Send `null` to clear one.
 - Each change is recorded in the scheme's history. Sending a scheme that is the same as the one held changes nothing and records nothing.
 
+## Send several changes as one set
+
+This is for the schemes of one workbook. The set is saved in full or not at all. Send it twice: first to check it, then to save it.
+
+```sh
+curl -X POST http://localhost:8080/v1/scheme-changes \
+  -H "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  -H "X-Changed-By: your.name@example.gov.uk" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mode": "check-only",
+    "origin": { "kind": "workbook", "reference": "my-test-workbook" },
+    "changes": [
+      {
+        "scheme": {
+          "id": "my-test-loan",
+          "type": "loan",
+          "name": "My test loan",
+          "provider": "Example Council",
+          "summary": "Loans for new equipment.",
+          "url": "https://www.example.com/loan",
+          "status": "open",
+          "checkedOn": "2026-12-16",
+          "eligibility": ["Based in the United Kingdom"]
+        }
+      }
+    ]
+  }'
+```
+
+The response says what would happen to each scheme: `added`, `changed`, `closed` or `unchanged`. For one that is held, it gives the `version` it was compared with and the properties that differ. Nothing is saved.
+
+To save the set, send it again with `mode` set to `save`. Beside each `scheme`, put the `version` that the check gave. A new scheme has none.
+
+- If a scheme has changed since the check, or someone has added one with the same ID, nothing is saved and the status is 412. The response names each one. Check the set again.
+- Each scheme is checked by the rules for adding and changing one. Every problem with every scheme is reported together, and each has the scheme's ID.
+- A scheme in a set has no `origin`, because the set has one. A set cannot change a scheme that came from anywhere else.
+- A scheme from the workbook that is not in the set is left alone, and is listed in `notInSet`. To close one, send it with its new `status`.
+- `replacedBy` can name another scheme in the same set.
+- A set can hold up to 1,000 schemes.
+- The changes saved by one set have the same `changeSetId` in the history of each scheme.
+
 ## See the history of a scheme
 
 With the same token, ask for every version of a scheme, newest first:
@@ -488,7 +530,7 @@ The two APIs have separate databases. The TypeScript API's database is not share
 
 The tables are the TypeScript API's, with one more, `scheme_changes`, which holds the history of each scheme. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
 
-To change the tables or a fixed list, add a new file, named with the next number, for example `V8__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
+To change the tables or a fixed list, add a new file, named with the next number, for example `V9__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
 
 Migrations run in the release step, not when the API starts:
 

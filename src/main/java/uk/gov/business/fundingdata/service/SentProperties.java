@@ -28,6 +28,7 @@ final class SentProperties {
 
     private final JsonNode object;
     private final String path;
+    private final @Nullable String schemeId;
     private final List<ProblemError> problems;
     private final Set<String> known = new HashSet<>();
 
@@ -37,8 +38,14 @@ final class SentProperties {
      * @param problems the list that problems are added to
      */
     SentProperties(JsonNode object, String path, List<ProblemError> problems) {
+        this(object, path, null, problems);
+    }
+
+    /** @param schemeId the scheme that problems are reported against, in a request that holds more than one */
+    SentProperties(JsonNode object, String path, @Nullable String schemeId, List<ProblemError> problems) {
         this.object = object;
         this.path = path;
+        this.schemeId = schemeId;
         this.problems = problems;
     }
 
@@ -142,7 +149,7 @@ final class SentProperties {
             problem(name, "wrong-type", name + " must be an object");
             return null;
         }
-        return new SentProperties(value, pointer(name), problems);
+        return new SentProperties(value, pointer(name), schemeId, problems);
     }
 
     @Nullable SentProperties requiredObject(String name) {
@@ -158,6 +165,15 @@ final class SentProperties {
     /** Whether a property was sent with a value, even one that is wrong. */
     boolean has(String name) {
         return value(name) != null;
+    }
+
+    /** Reports a list that was not sent, or that is not a list. */
+    void requiredList(String name) {
+        requireSent(name);
+        JsonNode value = value(name);
+        if (value != null && !value.isArray()) {
+            problem(name, "wrong-type", name + " must be a list");
+        }
     }
 
     /** How many values a list was sent with, whatever they are. None if it was not sent or is not a list. */
@@ -181,13 +197,18 @@ final class SentProperties {
         }
     }
 
+    /** How many problems have been reported, here and anywhere else that shares the list. */
+    int howManyProblems() {
+        return problems.size();
+    }
+
     void problem(String name, String code, String detail) {
-        problems.add(new ProblemError(pointer(name), code, detail));
+        problems.add(new ProblemError(schemeId, pointer(name), code, detail));
     }
 
     /** Reports a problem with the value at one position in a list. */
     void problemInList(String name, int position, String code, String detail) {
-        problems.add(new ProblemError(itemPointer(name, position), code, detail));
+        problems.add(new ProblemError(schemeId, itemPointer(name, position), code, detail));
     }
 
     /** A value that was sent, in quotation marks and cut short if it is long, for use in a message. */
@@ -209,17 +230,18 @@ final class SentProperties {
 
     private @Nullable String text(JsonNode value, String pointer, String what) {
         if (!value.isString()) {
-            problems.add(new ProblemError(pointer, "wrong-type", what + " must be text"));
+            problems.add(new ProblemError(schemeId, pointer, "wrong-type", what + " must be text"));
             return null;
         }
         String text = value.asString();
         if (text.isBlank()) {
-            problems.add(new ProblemError(pointer, "empty", what + " must not be empty"));
+            problems.add(new ProblemError(schemeId, pointer, "empty", what + " must not be empty"));
             return null;
         }
         // The database cannot hold either of these, and neither is ever part of real text.
         if (text.indexOf('\0') >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
-            problems.add(new ProblemError(pointer, "pattern", what + " has a character that cannot be saved"));
+            problems.add(
+                    new ProblemError(schemeId, pointer, "pattern", what + " has a character that cannot be saved"));
             return null;
         }
         return text;

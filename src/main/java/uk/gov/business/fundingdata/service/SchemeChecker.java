@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -69,7 +70,7 @@ class SchemeChecker {
      * @throws InvalidSchemeException if there is anything wrong with it, with every problem found
      */
     CheckedScheme check(JsonNode sent) {
-        return check(sent, null);
+        return checkOne(sent, null);
     }
 
     /**
@@ -80,17 +81,40 @@ class SchemeChecker {
      * @throws InvalidSchemeException if there is anything wrong with it, with every problem found
      */
     CheckedScheme checkChange(JsonNode sent, HeldScheme held) {
-        return check(sent, held);
+        return checkOne(sent, held);
     }
 
-    private CheckedScheme check(JsonNode sent, @Nullable HeldScheme held) {
+    private CheckedScheme checkOne(JsonNode sent, @Nullable HeldScheme held) {
         var problems = new ArrayList<ProblemError>();
         if (!sent.isObject()) {
             problems.add(new ProblemError(null, "wrong-type", "Send one scheme, as a JSON object"));
             throw new InvalidSchemeException(problems);
         }
         var properties = new SentProperties(sent, "", problems);
-        Lists lists = listService.getLists();
+        Origin origin = held != null && !properties.has("origin") ? held.origin() : origin(properties);
+        CheckedScheme checked = check(properties, held, origin, listService.getLists(), schemeRepository::exists);
+        if (checked == null || !problems.isEmpty()) {
+            throw new InvalidSchemeException(problems);
+        }
+        return checked;
+    }
+
+    /**
+     * Reads and checks a scheme, and reports what is wrong with it where the properties report it. A scheme in a set
+     * of changes has no origin of its own, so one that was sent is refused here as a property that is not known.
+     *
+     * @param held the scheme as it is now, or null if it is new
+     * @param origin where the scheme came from, or null if that is wrong and has been reported
+     * @param exists whether there is a scheme with an ID, for one that replaces this
+     * @return the scheme, or null if there is anything wrong with it
+     */
+    @Nullable CheckedScheme check(
+            SentProperties properties,
+            @Nullable HeldScheme held,
+            @Nullable Origin origin,
+            Lists lists,
+            Predicate<String> exists) {
+        int problemsBefore = properties.howManyProblems();
 
         String id = id(properties);
         String type = fromList(properties, "type", codes(lists.fundingTypes()), true);
@@ -103,7 +127,7 @@ class SchemeChecker {
         String status = fromList(properties, "status", codes(lists.statuses()), true);
         LocalDate statusCheckedOn = properties.date("statusCheckedOn");
         String replacedBy =
-                replacedBy(properties, held == null ? id : held.scheme().id());
+                replacedBy(properties, held == null ? id : held.scheme().id(), exists);
         String nextRound = properties.text("nextRound");
         LocalDate checkedOn = properties.requiredDate("checkedOn");
         LocalDate reviewBy = reviewBy(properties, checkedOn);
@@ -132,7 +156,6 @@ class SchemeChecker {
         Boolean ownershipExchangeRequired = properties.yesOrNo("ownershipExchangeRequired");
         Boolean followOnInvestmentAvailable = properties.yesOrNo("followOnInvestmentAvailable");
         List<String> eligibility = eligibility(properties);
-        Origin origin = held != null && !properties.has("origin") ? held.origin() : origin(properties);
         String sourceType = fromList(properties, "sourceType", codes(lists.sourceTypes()), false);
         String checkedBy = properties.text("checkedBy");
         if (held != null) {
@@ -143,8 +166,8 @@ class SchemeChecker {
 
         checkDetailsAreForType(properties, held == null ? type : held.scheme().type());
         properties.refuseOthers();
-        if (!problems.isEmpty()) {
-            throw new InvalidSchemeException(problems);
+        if (properties.howManyProblems() > problemsBefore || origin == null) {
+            return null;
         }
 
         // With no problems, everything that is required is here.
@@ -187,7 +210,7 @@ class SchemeChecker {
                 ownershipExchangeRequired,
                 followOnInvestmentAvailable,
                 eligibility);
-        return new CheckedScheme(scheme, areaCodes, requireNonNull(origin), sourceType, checkedBy);
+        return new CheckedScheme(scheme, areaCodes, origin, sourceType, checkedBy);
     }
 
     // A value that is missing or wrong in itself is null here, and has been reported already.
@@ -221,7 +244,7 @@ class SchemeChecker {
 
     private static @Nullable String id(SentProperties properties) {
         String id = properties.requiredText("id");
-        if (id != null && (id.length() > LONGEST_ID || !ID.matcher(id).matches())) {
+        if (id != null && !isIdentifier(id)) {
             properties.problem(
                     "id",
                     "pattern",
@@ -230,6 +253,11 @@ class SchemeChecker {
             return null;
         }
         return id;
+    }
+
+    /** Whether a scheme could have this ID. */
+    static boolean isIdentifier(String id) {
+        return id.length() <= LONGEST_ID && ID.matcher(id).matches();
     }
 
     private static @Nullable String httpsAddress(SentProperties properties, String name, @Nullable String address) {
@@ -243,14 +271,15 @@ class SchemeChecker {
         return address;
     }
 
-    private @Nullable String replacedBy(SentProperties properties, @Nullable String id) {
+    private static @Nullable String replacedBy(
+            SentProperties properties, @Nullable String id, Predicate<String> exists) {
         String replacedBy = properties.text("replacedBy");
         if (replacedBy == null) {
             return null;
         }
         if (replacedBy.equals(id)) {
             properties.problem("replacedBy", "unknown-scheme", "A scheme cannot be replaced by itself");
-        } else if (!schemeRepository.exists(replacedBy)) {
+        } else if (!exists.test(replacedBy)) {
             properties.problem(
                     "replacedBy", "unknown-scheme", "There is no scheme with the identifier " + shown(replacedBy));
         }
@@ -330,6 +359,18 @@ class SchemeChecker {
         return List.copyOf(eligibility.keySet());
     }
 
+    /** The origin of a set of changes, which can only come from a workbook. Null if there is anything wrong with it. */
+    static @Nullable Origin workbookOrigin(SentProperties properties) {
+        SentProperties origin = properties.requiredObject("origin");
+        if (origin == null) {
+            return null;
+        }
+        String kind = fromList(origin, "kind", Set.of(OriginKind.WORKBOOK.getCode()), true);
+        String reference = reference(origin);
+        origin.refuseOthers();
+        return kind == null || reference == null ? null : new Origin(kind, reference);
+    }
+
     // Null if it is not there or there is anything wrong with it.
     private static @Nullable Origin origin(SentProperties properties) {
         SentProperties origin = properties.requiredObject("origin");
@@ -403,8 +444,7 @@ class SchemeChecker {
     }
 
     // One value from a fixed list. Null if it is not there or is not on the list.
-    private static @Nullable String fromList(
-            SentProperties properties, String name, Set<String> allowed, boolean required) {
+    static @Nullable String fromList(SentProperties properties, String name, Set<String> allowed, boolean required) {
         String value = required ? properties.requiredText(name) : properties.text(name);
         if (value != null && !allowed.contains(value)) {
             properties.problem(name, "not-on-list", notAllowed(name, value));

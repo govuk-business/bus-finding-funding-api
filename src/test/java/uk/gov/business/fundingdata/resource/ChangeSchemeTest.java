@@ -478,7 +478,7 @@ class ChangeSchemeTest extends IntegrationTestBase {
         }
 
         // Whether a scheme has changed is decided by comparing it as published, and these. If a new column is neither,
-        // a change to it would be saved with no record. Add it to the comparison in SchemeService, and then here.
+        // a change to it would be saved with no record. Add it to the comparison in HeldScheme, and then here.
         @Test
         void everythingThatCanBeSavedIsComparedToSeeWhetherItChanged() {
             var compared = Stream.concat(

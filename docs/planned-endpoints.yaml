@@ -1,11 +1,8 @@
-# The whole API as it will be once schemes can be added and changed through it (FF-231).
+# The outline of the endpoints that add and change schemes (FF-231). All of them are now built.
 #
-# It is the specification the API publishes, with the planned endpoints added by hand. Each planned part is
-# marked x-status: planned, and x-story names the story that builds it. Use it to run a stand-in: see
-# docs/README.md.
-#
-# The API's own specification, at /openapi.json, is always right about what is built. When a story is built,
-# correct its endpoint here and take its marks off. When every story is built, delete this file.
+# It has more examples than the specification the API publishes, so it is useful for running a stand-in: see
+# docs/README.md. The API's own specification, at /openapi.json, is always right about what is built. Delete this
+# file once no service needs the stand-in.
 ---
 openapi: 3.1.0
 # Without this line the stand-in does not refuse a property that is not described.
@@ -19,7 +16,7 @@ info:
 
     New optional fields may be added to version 1 without notice. When you read a scheme, ignore any field you do not recognise. When you change one, send those fields back as you read them: the API accepts every field it publishes, and refuses only a field that it does not know itself. A service that builds schemes from another source, such as a workbook, is updated before a new field is given a value. Changes that would break existing clients will be made in a new version.
 
-    **This file is an outline (FF-231).** The parts marked `x-status: planned` are not built yet, and `x-story` names the story that builds each one. Until they are built, run a stand-in from this file. They follow application ADR-008.
+    **This file is an outline (FF-231).** Everything in it is built. It follows application ADR-008.
   version: outline for FF-231
   summary: 'Funding schemes that businesses can apply for: loans, grants and equity investment.'
 servers:
@@ -683,7 +680,7 @@ paths:
 
         History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.
 
-        This is built (FF-235), apart from `changeSetId`, which comes with FF-237.
+        This is built (FF-235).
       security:
       - token: []
       parameters:
@@ -881,8 +878,6 @@ paths:
       tags:
       - Sets of changes
       operationId: sendSchemeChanges
-      x-status: planned
-      x-story: FF-237
       summary: Check or save several changes to schemes as one set
       description: |-
         Adds and changes several schemes from one workbook together. The set is saved in full or not at all. Requires role `FUNDING_DATA__RW`. Schemes from the validator, or entered by hand, are added and changed one at a time.
@@ -894,9 +889,12 @@ paths:
         - Closing a scheme is a change of its status, as for `PUT`. A scheme of the workbook that is not in the set is left alone, and is listed in `notInSet` so that the person can decide whether to close it.
         - When checking, `version` is ignored: the check always compares with what is held now.
         - When saving, `version` says what the person was shown. A scheme with a `version` must still be at that version. A scheme with none, or `null`, must still be new. If either is no longer so, nothing is saved and the response is 412, naming every such scheme with the code `out-of-date` or `already-exists`. Check the set again and show the person the new result. Versions are compared before the rules are checked. A `version` sent for a scheme that does not exist is a mistake in the request, because schemes are never deleted, and gets 400 with the code `not-found`.
+        - An ID that was used by a scheme that is no longer held is refused with the code `identifier-used`, because the history of that scheme is kept.
         - A set holds at least 1 and at most 1,000 schemes, and each ID once.
         - Every problem with every scheme is reported in one response. Each error has the scheme's ID and a pointer into the request.
         - Each scheme added, changed or closed gets a row in its history, and the rows from one set share its `changeSetId`. A scheme that is the same as the one held gets none.
+
+        This is built (FF-237).
 
         The example request is cut short to one scheme. The example answers are for a set of three.
       security:
@@ -1035,16 +1033,16 @@ paths:
                 type: about:blank
                 title: The set has problems
                 status: 400
-                detail: 2 problems in 1 scheme. Nothing was saved.
+                detail: 2 problems in 1 scheme. Nothing was saved
                 errors:
                 - schemeId: example-growth-loan
                   pointer: "/changes/0/scheme/amount/min"
                   code: min-above-max
-                  detail: The lowest amount is more than the highest amount.
+                  detail: The lowest amount is more than the highest amount
                 - schemeId: example-growth-loan
                   pointer: "/changes/0/scheme/sectors/1"
                   code: not-on-list
-                  detail: '"building" is not a sector. The sectors are listed in GET /v1/lists.'
+                  detail: '"building" is not a sector. The sectors are listed in GET /v1/lists'
         '401':
           "$ref": "#/components/responses/NotRecognised"
         '403':
@@ -1059,16 +1057,16 @@ paths:
                 type: about:blank
                 title: Schemes have changed
                 status: 412
-                detail: 2 schemes have changed since they were checked. Check the set again.
+                detail: 2 schemes have changed since the set was checked. Check the set again. Nothing was saved
                 errors:
                 - schemeId: example-growth-loan
                   pointer: "/changes/0/version"
                   code: out-of-date
-                  detail: This scheme is now at version 5, not 4.
+                  detail: This scheme is now at version 5, not 4
                 - schemeId: example-start-up-loan
                   pointer: "/changes/2"
                   code: already-exists
-                  detail: This scheme was new when the set was checked. Someone has since added a scheme with the same ID.
+                  detail: This scheme was new when the set was checked. Someone has since added a scheme with the same ID
         '415':
           "$ref": "#/components/responses/NotJson"
 components:
@@ -1645,7 +1643,6 @@ components:
             minLength: 1
             description: Who last checked the details with the provider. Held but not published. Kept as it is when left out, and cleared by `null`.
     SchemeInSet:
-      x-status: planned
       description: A scheme in a set of changes. It has no `origin`, because the set has one.
       unevaluatedProperties: false
       allOf:
@@ -1688,7 +1685,7 @@ components:
           type:
           - string
           - 'null'
-          description: The scheme the problem is with. Given in a set of changes only.
+          description: The scheme the problem is with. Given in a set of changes only, and left out if its ID is missing or is not one the API can use.
         pointer:
           type:
           - string
@@ -1699,7 +1696,7 @@ components:
           type: string
           description: |-
             What kind of problem it is, for a service that shows its own message. More codes may be added, so show `detail` for a code you do not recognise. The first codes are:
-            `required`, `empty`, `wrong-type`, `pattern`, `not-on-list`, `duplicate`, `unknown-property`, `only-for-type`, `min-above-max`, `out-of-range`, `https-only`, `date-order`, `unknown-scheme`, `id-mismatch`, `type-change`, `origin-change`, `other-origin`, `out-of-date`, `already-exists`, `not-found` (a `version` was sent for a scheme that does not exist), `duplicate-scheme`, `empty-set`, `too-many` (more than 100 statements in `eligibility`, or more changes than a set can hold).
+            `required`, `empty`, `wrong-type`, `pattern`, `not-on-list`, `duplicate`, `unknown-property`, `only-for-type`, `min-above-max`, `out-of-range`, `https-only`, `date-order`, `unknown-scheme`, `id-mismatch`, `type-change`, `origin-change`, `other-origin`, `out-of-date`, `already-exists`, `not-found` (a `version` was sent for a scheme that does not exist), `duplicate-scheme`, `identifier-used` (in a set), `empty-set`, `too-many` (more than 100 statements in `eligibility`, or more changes than a set can hold).
           example: min-above-max
         detail:
           type: string
@@ -1831,7 +1828,6 @@ components:
           description: Who last checked the details with the provider.
     ChangeSet:
       type: object
-      x-status: planned
       description: Several schemes from one workbook, to check or to save together.
       additionalProperties: false
       required:
@@ -1856,7 +1852,6 @@ components:
             "$ref": "#/components/schemas/ChangeSetItem"
     ChangeSetItem:
       type: object
-      x-status: planned
       additionalProperties: false
       required:
       - scheme
@@ -1867,11 +1862,10 @@ components:
           type:
           - integer
           - 'null'
-          minimum: 1
+          minimum: 0
           description: The version of the scheme that the check reported. When saving, leaving it out, or sending `null`, says that the scheme was new when the set was checked. Ignored when checking.
     ChangeSetResult:
       type: object
-      x-status: planned
       required:
       - mode
       - saved
@@ -1921,7 +1915,6 @@ components:
             "$ref": "#/components/schemas/SchemeOrigin"
     ChangeSetOutcome:
       type: object
-      x-status: planned
       required:
       - id
       - outcome
@@ -1940,17 +1933,19 @@ components:
           type:
           - integer
           - 'null'
+          minimum: 0
           description: The version the scheme was checked against. Send it back when saving. Left out for a new scheme.
         newVersion:
           type:
           - integer
           - 'null'
+          minimum: 1
           description: The version after saving. Given when the set was saved and the scheme was added, changed or closed.
         changedProperties:
           type:
           - array
           - 'null'
-          description: The scheme's own properties that differ from the version held, by name, for a scheme that is changed or closed. A change to the lowest amount is given as `amount`.
+          description: The properties that differ from the version held, by name, for a scheme that is changed or closed. A change to the lowest amount is given as `amount`. `sourceType` and `checkedBy` are included.
           items:
             type: string
           example:

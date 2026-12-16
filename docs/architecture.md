@@ -8,7 +8,7 @@ GOV.UK Business is building Find funding, a website where a business answers a f
 
 This API holds the funding schemes and publishes them as JSON. Find funding is its only client today. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
 
-It is a prototype. Schemes can be read, and added, changed and closed one at a time. Sending several changes as one set is still to be built: see [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how it will look.
+It is a prototype. Schemes can be read, and added, changed and closed, one at a time or as a set. See [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how the endpoints look.
 
 ```mermaid
 flowchart LR
@@ -86,6 +86,17 @@ A request to change a scheme, `PUT /v1/schemes/{id}`, takes the same way. It sen
 - **The ID, the type and the origin cannot change.** The checks report an attempt to change one like any other problem.
 - **What is recorded** is found by reading the scheme before and after, in the published format. If it is the same, there is no new version.
 - **A scheme is always sent in full**, even to a client that says it already has that version. If a migration fills in a new property before the code that publishes it is live, a client that read a scheme in between has the new version without the property. An answer of "not modified" would leave it without. [Guidelines for developers](../guidelines.md#adding-an-endpoint-that-changes-data) says how to avoid that.
+
+### How a set of changes is saved
+
+A request with several changes, `POST /v1/scheme-changes`, is handled by `service/ChangeSetService`. It uses the same checks and saves schemes in the same way, in one transaction.
+
+- **A check makes every change and then undoes them all.** It runs the same code as a save, so it cannot say one thing and a save do another. Nobody else sees the changes. It does hold the schemes while it runs, so a change to one of them waits until the check has finished.
+- **The version of each scheme** goes out with the check and comes back with the save, as the `ETag` does for one scheme. The versions are compared before the rules are checked. If any is out of date, nothing is saved.
+- **Schemes are held, and added, in order of ID**, so that two sets sent at once cannot each wait for the other.
+- **New schemes are added first without `replacedBy`**, if they name another new scheme. The database needs a scheme to be there before another can name it.
+- **If another request adds a scheme with the same ID at the same moment**, the set is tried again from the start. The scheme is there by then, so it is reported in the usual way.
+- **The history** has the same `change_set_id` for each change the set made.
 
 ### The layers
 
@@ -224,7 +235,6 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- Sending several changes together (FF-237).
 - The import of the One Platform schema workbook.
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

@@ -1,7 +1,14 @@
 package uk.gov.business.fundingdata.jpa.repository;
 
 import jakarta.persistence.EntityManager;
+import java.sql.Types;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import org.hibernate.Session;
 import org.hibernate.exception.ConstraintViolationException;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
@@ -19,13 +26,25 @@ import uk.gov.business.fundingdata.jpa.SchemeEntity;
 public class SchemeWriter {
 
     private static final String RECORD_SQL = """
-            insert into scheme_changes (scheme_id, change, service, token_id, person, scheme, source_type, checked_by)
-            select s.id, :change, :service, :tokenId, :person, cast(:scheme as json), s.source_type, s.checked_by
-            from schemes s
-            where s.id = :id""";
+            insert into scheme_changes
+              (scheme_id, change, service, token_id, person, change_set_id, scheme, source_type, checked_by)
+            select s.id, c.change, :service, :tokenId, :person, :changeSetId, cast(c.scheme as json),
+              s.source_type, s.checked_by
+            from unnest(cast(:ids as text[]), cast(:changes as text[]), cast(:schemes as text[]))
+              with ordinality as c (id, change, scheme, position)
+            join schemes s on s.id = c.id
+            order by c.position""";
 
     // The name Postgres gave the primary key of the schemes table.
     private static final String ID_CONSTRAINT = "schemes_pkey";
+
+    /**
+     * A change to be recorded.
+     *
+     * @param scheme the scheme as it is now published
+     * @param kind what kind of change it was: one of those the scheme_changes table allows
+     */
+    public record Change(Scheme scheme, String kind) {}
 
     private final EntityManager entityManager;
     private final JdbcClient jdbcClient;
@@ -43,9 +62,34 @@ public class SchemeWriter {
      * @throws DuplicateKeyException if there is already a scheme with the same ID
      */
     public void add(SchemeEntity scheme) {
+        addAll(List.of(scheme));
+    }
+
+    /**
+     * Adds several schemes, any of which can be replaced by another of them.
+     *
+     * @throws DuplicateKeyException if there is already a scheme with the same ID as one of them
+     */
+    public void addAll(Collection<SchemeEntity> schemes) {
+        // In order of ID, so that two sets being saved at once cannot each wait for the other.
+        var ordered = new TreeMap<String, SchemeEntity>();
+        schemes.forEach(scheme -> ordered.put(scheme.getId(), scheme));
+        // The database needs a scheme to be there before another can name it. Two can name each other.
+        var replacedLater = new HashMap<SchemeEntity, String>();
+        for (SchemeEntity scheme : ordered.values()) {
+            String replacedBy = scheme.getReplacedBy();
+            if (replacedBy != null && ordered.containsKey(replacedBy)) {
+                replacedLater.put(scheme, replacedBy);
+                scheme.setReplacedBy(null);
+            }
+        }
         try {
-            entityManager.persist(scheme);
+            ordered.values().forEach(entityManager::persist);
             entityManager.flush();
+            if (!replacedLater.isEmpty()) {
+                replacedLater.forEach(SchemeEntity::setReplacedBy);
+                entityManager.flush();
+            }
         } catch (ConstraintViolationException e) {
             if (ID_CONSTRAINT.equals(e.getConstraintName())) {
                 throw new DuplicateKeyException("There is already a scheme with this ID", e);
@@ -65,17 +109,37 @@ public class SchemeWriter {
      * @return whether there is a scheme with this ID
      */
     public boolean lock(String id) {
-        return jdbcClient
-                .sql("select id from schemes where id = :id for no key update")
-                .param("id", id)
-                .query(String.class)
-                .optional()
-                .isPresent();
+        return !lock(List.of(id)).isEmpty();
     }
 
     /**
-     * Replaces what is held about a scheme, apart from its type and its origin. It is written to the database at
-     * once, so that it can be read back with SQL.
+     * Does the same for several schemes. They are locked in order of ID, so that two sets being saved at once cannot
+     * each wait for the other.
+     *
+     * <p>It also stops a copy from the old API until this transaction ends, even if none of the schemes is held.
+     *
+     * @return the IDs of the schemes that are held
+     */
+    public Set<String> lock(Collection<String> ids) {
+        return jdbcClient
+                .sql("select id from schemes where id = any(cast(:ids as text[])) order by id for no key update")
+                .param("ids", ids.toArray(String[]::new))
+                .query(String.class)
+                .set();
+    }
+
+    /**
+     * Reads several schemes together, so that {@link #change} finds them without a query for each.
+     *
+     * @param ids schemes that are held
+     */
+    public void prepareToChange(Collection<String> ids) {
+        entityManager.unwrap(Session.class).findMultiple(SchemeEntity.class, List.copyOf(ids));
+    }
+
+    /**
+     * Replaces what is held about a scheme, apart from its type and its origin. Call {@link #write} before reading it
+     * back with SQL.
      *
      * @param scheme the scheme in the published format
      * @param areaCodes the codes of its areas, or null to leave them as they are
@@ -86,31 +150,50 @@ public class SchemeWriter {
             @Nullable String sourceType,
             @Nullable String checkedBy) {
         entityManager.find(SchemeEntity.class, scheme.id()).change(scheme, areaCodes, sourceType, checkedBy);
+    }
+
+    /** Writes every change so far to the database, so that it can be read back with SQL. */
+    public void write() {
         entityManager.flush();
     }
 
     /**
-     * Records a change to a scheme.
+     * Records a change to one scheme that was made on its own.
      *
-     * @param scheme the scheme as it is now published
-     * @param change what kind of change it was: one of those the scheme_changes table allows
      * @param service the client the token was issued to
      * @param tokenId the token's own identifier
      * @param person the work email address of the person who made the change
      */
-    public void record(Scheme scheme, String change, String service, String tokenId, String person) {
+    public void record(Change change, String service, String tokenId, String person) {
+        recordAll(List.of(change), service, tokenId, person, null);
+    }
+
+    /**
+     * Records changes to several schemes, with one query.
+     *
+     * @param changeSetId the set of changes they were saved in, or null for a change made on its own
+     */
+    public void recordAll(
+            List<Change> changes, String service, String tokenId, String person, @Nullable UUID changeSetId) {
         int recorded = jdbcClient
                 .sql(RECORD_SQL)
-                .param("id", scheme.id())
-                .param("change", change)
+                .param(
+                        "ids",
+                        changes.stream().map(change -> change.scheme().id()).toArray(String[]::new))
+                .param("changes", changes.stream().map(Change::kind).toArray(String[]::new))
+                .param(
+                        "schemes",
+                        changes.stream()
+                                .map(change -> jsonMapper.writeValueAsString(change.scheme()))
+                                .toArray(String[]::new))
                 .param("service", service)
                 .param("tokenId", tokenId)
                 .param("person", person)
-                .param("scheme", jsonMapper.writeValueAsString(scheme))
+                .param("changeSetId", changeSetId, Types.OTHER)
                 .update();
         // Stops the whole change, so that there is never one without a record of it.
-        if (recorded != 1) {
-            throw new IllegalStateException("The change to the scheme was not recorded");
+        if (recorded != changes.size()) {
+            throw new IllegalStateException("A change to a scheme was not recorded");
         }
     }
 }

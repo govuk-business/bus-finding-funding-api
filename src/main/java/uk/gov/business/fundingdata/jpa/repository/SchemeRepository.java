@@ -1,7 +1,9 @@
 package uk.gov.business.fundingdata.jpa.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.DeserializationFeature;
@@ -102,7 +104,7 @@ public class SchemeRepository {
             select %s as scheme,
               (select count(*) from scheme_changes c where c.scheme_id = s.id) as version
             %s
-            where s.id = :id""".formatted(SCHEME_JSON, FROM_SCHEMES);
+            where s.id = any(cast(:ids as text[]))""".formatted(SCHEME_JSON, FROM_SCHEMES);
 
     private final JdbcClient jdbcClient;
     private final ObjectReader schemeReader;
@@ -126,11 +128,16 @@ public class SchemeRepository {
     }
 
     public Optional<SchemeAtVersion> findById(String id) {
+        return findByIds(List.of(id)).stream().findFirst();
+    }
+
+    /** The schemes with these identifiers, in any order. One that is not held is left out. */
+    public List<SchemeAtVersion> findByIds(Collection<String> ids) {
         return jdbcClient
                 .sql(GET_SQL)
-                .param("id", id)
+                .param("ids", ids.toArray(String[]::new))
                 .query((rs, _) -> new SchemeAtVersion(readScheme(rs.getString("scheme")), rs.getInt("version")))
-                .optional();
+                .list();
     }
 
     public boolean exists(String id) {
@@ -139,6 +146,15 @@ public class SchemeRepository {
                 .param("id", id)
                 .query(Boolean.class)
                 .single();
+    }
+
+    /** Which of these identifiers are those of schemes that are held. */
+    public Set<String> findHeld(Collection<String> ids) {
+        return jdbcClient
+                .sql("select id from schemes where id = any(cast(:ids as text[]))")
+                .param("ids", ids.toArray(String[]::new))
+                .query(String.class)
+                .set();
     }
 
     private Scheme readScheme(String json) {

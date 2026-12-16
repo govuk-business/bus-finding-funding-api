@@ -21,9 +21,11 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import uk.gov.business.fundingdata.constants.OriginKind;
 import uk.gov.business.fundingdata.constants.Roles;
+import uk.gov.business.fundingdata.dto.ChangeSet;
 import uk.gov.business.fundingdata.dto.ChangedScheme;
 import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Origin;
+import uk.gov.business.fundingdata.dto.SchemeInSet;
 
 /**
  * The parts of the OpenAPI specification that are not produced from the endpoints. The specification is
@@ -81,24 +83,21 @@ public class OpenApiConfiguration {
             eligibility.minItems(1).maxItems(NewScheme.MOST_STATEMENTS);
 
             var schemas = specification.getComponents().getSchemas();
-            Map<String, Schema<?>> origins = Map.of(
-                    NewScheme.class.getSimpleName(),
-                    closed("Origin"),
-                    ChangedScheme.class.getSimpleName(),
-                    orNothing(closed("Origin")));
+            Map<String, Map<String, Schema<?>>> origins = Map.of(
+                    NewScheme.class.getSimpleName(), Map.of("origin", closed("Origin")),
+                    ChangedScheme.class.getSimpleName(), Map.of("origin", orNothing(closed("Origin"))),
+                    // The set has the origin.
+                    SchemeInSet.class.getSimpleName(), Map.of());
             origins.forEach((name, origin) -> {
+                var properties = new TreeMap<String, Schema<?>>(origin);
+                properties.put("areas", orNothing(closed("Areas")));
+                properties.put("amount", orNothing(amount));
+                properties.put("eligibility", eligibility);
                 var sent = schemas.get(name);
-                sent.addAllOfItem(object(Map.of(
-                        "areas",
-                        orNothing(closed("Areas")),
-                        "amount",
-                        orNothing(amount),
-                        "eligibility",
-                        eligibility,
-                        "origin",
-                        origin)));
+                sent.addAllOfItem(object(properties));
                 sent.setUnevaluatedProperties(NOTHING_ELSE);
             });
+            schemas.get(ChangeSet.class.getSimpleName()).addProperty("origin", closed("WorkbookOrigin"));
         };
     }
 

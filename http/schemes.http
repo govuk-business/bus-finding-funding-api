@@ -155,6 +155,33 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/v1/scheme-origins?kind=workbook&reference=one-platform-workbook
 Authorization: Bearer {{token}}
 
+### Check a set of changes, without saving anything: status 200. Needs the same token
+# To save it, change "mode" to "save", and give each scheme that is held the "version" from this response
+POST {{baseUrl}}/v1/scheme-changes
+Authorization: Bearer {{token}}
+X-Changed-By: your.name@example.gov.uk
+Content-Type: application/json
+
+{
+  "mode": "check-only",
+  "origin": { "kind": "workbook", "reference": "my-test-workbook" },
+  "changes": [
+    {
+      "scheme": {
+        "id": "my-test-loan",
+        "type": "loan",
+        "name": "My test loan",
+        "provider": "Example Council",
+        "summary": "Loans for new equipment.",
+        "url": "https://www.example.com/loan",
+        "status": "open",
+        "checkedOn": "2026-12-16",
+        "eligibility": ["Based in the United Kingdom"]
+      }
+    }
+  ]
+}
+
 ### A scheme with several problems: status 400 and a list of them. Needs the same token
 POST {{baseUrl}}/v1/schemes
 Authorization: Bearer {{token}}
