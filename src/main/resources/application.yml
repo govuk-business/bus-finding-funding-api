@@ -18,6 +18,10 @@ funding-data:
     write-keys: ${TOKEN_WRITE_KEYS:}
     issuer: ${TOKEN_ISSUER:govuk-business}
     audience: ${TOKEN_AUDIENCE:funding-data-api}
+  # Whether a change records who made it: the person named in the X-Changed-By header, and who last checked the
+  # scheme. Off unless it is set to true. It stays off on Heroku, which is not approved to hold staff email addresses,
+  # and is turned on in AWS. See Jira FF-266.
+  record-who-made-changes: ${RECORD_WHO_MADE_CHANGES:false}
   personal-data:
     # How long the history of a scheme says who made each change, and who last checked the scheme. Two years. What is
     # removed cannot be put back.

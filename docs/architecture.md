@@ -70,7 +70,7 @@ sequenceDiagram
 A request to add a scheme, `POST /v1/schemes`, passes through the same layers, with more checks.
 
 1. **Spring Security** refuses any request that is not a read unless its token has the write role. It does this before the request's contents are read.
-2. **The resource** takes the scheme as it was sent, the service and the token's identifier from the token, and the person from the `X-Changed-By` header.
+2. **The resource** takes the scheme as it was sent, the service and the token's identifier from the token, and the person from the `X-Changed-By` header. `service/WhoMadeChanges` leaves the person out, and does not read the header, when the `RECORD_WHO_MADE_CHANGES` setting is off.
 3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules are those of the TypeScript API's import.
 4. **The service** saves the scheme, reads it back in the published format, and records the change. All of that is one transaction: if any part fails, nothing is saved.
 
@@ -131,7 +131,16 @@ The tables are created by the Flyway files in `src/main/resources/db/migration`.
 
 ### Personal data
 
-The history holds the work email address of each person who changed a scheme.
+The history holds the work email address of each person who changed a scheme, when the `RECORD_WHO_MADE_CHANGES` setting is on.
+
+**On Heroku it is off** ([FF-266](https://gov-uk.atlassian.net/browse/FF-266)). We are not approved to hold staff email addresses outside our own AWS account. While it is off:
+
+- a change does not need the `X-Changed-By` header, and if one is sent it is not kept or logged
+- the name in `checkedBy` is not kept either, and one held from before is removed by the scheme's next change
+- the history still says what changed, when, and which service and token sent it
+- the database accepts a change that names nobody (migration `V10`). With the setting on, the API refuses one, as it did before
+
+This is a proof of concept, and the data is expected to be loaded again before real use, so nothing is lost that is needed. Turn the setting on in AWS. The rest of this section applies from then. Once the API runs only in AWS with the setting on, a new migration can make the database refuse a change that names nobody again.
 
 The name of whoever last checked a scheme with its provider (`checkedBy`) is free text, so it could be a person's name too. It is empty for every scheme that came from the workbook. It is held with the scheme and in the history. It is not in the published format, and only a client with the write role can read it.
 
@@ -139,7 +148,7 @@ The name of whoever last checked a scheme with its provider (`checkedBy`) is fre
 - **Who can see it:** a service whose token has the write role, and anyone who can read the database. It is never written to the logs.
 - **How long it is kept:** two years after the change. The address is then removed from the history, and so is `checkedBy`. The rest of the record is kept. The scheme itself keeps `checkedBy`, which says who last checked the details it has now, until the next check replaces it.
 - **Who agreed that:** the Lead Technical Architect for GOV.UK Business, on 16 December 2026. The owner of the funding data is not yet named ([GDSBU-131](https://gov-uk.atlassian.net/browse/GDSBU-131)), and should confirm it.
-- **How it is removed:** `service/PersonalDataRemover` runs a minute after the API starts, and every six hours after that. It logs how many records it removed something from, and never what. The time is the `PERSONAL_DATA_KEPT_FOR` setting. `personal_data_removed_at` in `scheme_changes` says when it was done. Without it, the database refuses a change that names nobody.
+- **How it is removed:** `service/PersonalDataRemover` runs a minute after the API starts, and every six hours after that. It logs how many records it removed something from, and never what. The time is the `PERSONAL_DATA_KEPT_FOR` setting. `personal_data_removed_at` in `scheme_changes` says when it was done.
 - **A name that has been removed does not come back by itself.** `record_loaded_schemes()` does not take its absence for a change. If the scheme does change, its new record has the name from the scheme, and is kept for two years in its turn.
 - **Backups** hold the addresses too, for as long as each backup is kept. The [runbook](runbook.md#backups) says how long that is.
 

@@ -227,6 +227,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
 | `PORT` | The port to listen on. Heroku sets it. Locally it is 8080 |
 | `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it on Heroku |
+| `RECORD_WHO_MADE_CHANGES` | `true` records who made each change: the work email address in the `X-Changed-By` header, and the name of whoever last checked the scheme. Off unless set. Leave it off on Heroku, which is not approved to hold staff email addresses, and turn it on in AWS. See [Personal data](docs/architecture.md#personal-data) |
 | `PERSONAL_DATA_KEPT_FOR` | How long the history of a scheme keeps the work email address of the person who made each change, and the name of whoever last checked the scheme. `P2Y`, two years, unless set. Write it as years or months, such as `P18M`. What is removed cannot be put back, so the API does not start if it is less than a month. See [Personal data](docs/architecture.md#personal-data) |
 | `LOG_FORMAT` | The format logs are written in: `ecs` unless set. See [Logs](#logs) |
 | `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Deploy to Heroku](#deploy-to-heroku) |
@@ -327,11 +328,11 @@ curl -X POST http://localhost:8080/v1/schemes \
   }'
 ```
 
-- The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. It refuses a request without one.
+- The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. When `RECORD_WHO_MADE_CHANGES` is on, it refuses a request without one. When it is off, as on Heroku, the header is not read, and the name in `checkedBy` is not kept either.
 - Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
 - `origin` says where the scheme came from, and is required. See [Where schemes came from](#where-schemes-came-from).
 - A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that a copy removed, because its history is kept.
-- Each scheme added is recorded in its history, with the service, the token's identifier, the person and the time.
+- Each scheme added is recorded in its history, with the service, the token's identifier, the time and, when `RECORD_WHO_MADE_CHANGES` is on, the person.
 
 ## Change or close a scheme
 
@@ -369,7 +370,7 @@ curl -X PUT http://localhost:8080/v1/schemes/my-test-grant \
 - If someone else has changed the scheme since it was read, the request is refused with status 412 and nothing is saved. Read the scheme again and make the change to the new copy. A request with no `If-Match` header is refused with status 428.
 - To close a scheme, change its `status` to `closed-cyclical` or `closed-permanent` and set `statusCheckedOn`. If another scheme takes over, give its ID in `replacedBy`. A closed scheme can still be read. No scheme can be deleted.
 - The ID, the type and the origin cannot change. A loan that becomes a grant is a new scheme, and the old one is closed.
-- `sourceType` and `checkedBy` are not in the published format, so they are kept as they are if they are left out. Send `null` to clear one.
+- `sourceType` and `checkedBy` are not in the published format, so they are kept as they are if they are left out. Send `null` to clear one. When `RECORD_WHO_MADE_CHANGES` is off, `checkedBy` is not kept, and one held from before is cleared by the scheme's next change, even if nothing else changes.
 - Each change is recorded in the scheme's history. Sending a scheme that is the same as the one held changes nothing and records nothing.
 
 ## Send several changes as one set

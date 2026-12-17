@@ -46,6 +46,7 @@ import uk.gov.business.fundingdata.service.ChangedBy;
 import uk.gov.business.fundingdata.service.SchemeService;
 import uk.gov.business.fundingdata.service.SchemeVersionNumber;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
+import uk.gov.business.fundingdata.service.WhoMadeChanges;
 
 @RestController
 @RequestMapping(path = "/v1/schemes", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -83,7 +84,8 @@ public class SchemeResource {
 
             A property sent as `null`, an empty list, and an empty `areas` or `amount` all mean the same as leaving the property out. Remember that a scheme with no `areas` covers the whole of the UK, and one with no `sectors` is open to every sector.
 
-            The service that made the change comes from the token, and the person from the `X-Changed-By` header.""";
+            The service that made the change comes from the token, and the person from the `X-Changed-By` header. The \
+            person is recorded only when the API records who made each change, which it does not do on Heroku.""";
 
     private static final String CHANGE_DESCRIPTION = """
             Replaces a scheme with the one sent.
@@ -99,11 +101,13 @@ public class SchemeResource {
             - `id` must be the ID in the address.
             - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set.
             - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
-            - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
+            - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held. \
+            When the API does not record who made each change, as on Heroku, `checkedBy` is not kept, and one held from \
+            before is cleared by the scheme's next change, even if nothing else changes.
 
             If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change. If the county has no districts left, the scheme is published with an empty `areas`. Here that does not mean the same as leaving `areas` out: sent back empty, it keeps the scheme for that county, and left out or `null`, it opens the scheme to the whole of the UK.
 
-            The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).""";
+            The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400, and only when the API records who made each change), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).""";
 
     private static final String ETAG_DESCRIPTION =
             "The scheme's version, a whole number in double quotes. It goes up by 1 each time a change is saved.";
@@ -114,9 +118,11 @@ public class SchemeResource {
             History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.""";
 
     private final SchemeService schemeService;
+    private final WhoMadeChanges whoMadeChanges;
 
-    public SchemeResource(SchemeService schemeService) {
+    public SchemeResource(SchemeService schemeService, WhoMadeChanges whoMadeChanges) {
         this.schemeService = schemeService;
+        this.whoMadeChanges = whoMadeChanges;
     }
 
     @GetMapping
@@ -290,14 +296,14 @@ public class SchemeResource {
                     @Nullable String ifMatch,
             @Parameter(
                             description = "The work email address of the signed-in person who made the change. The API "
-                                    + "cannot check it.",
-                            required = true,
+                                    + "cannot check it. It is needed only when the API records who made each change, "
+                                    + "which it does not do on Heroku. Otherwise it is not read.",
                             schema = @Schema(type = "string", format = "email", maxLength = 254))
                     @RequestHeader(name = ChangedBy.HEADER, required = false)
                     @Nullable String person,
             @org.springframework.web.bind.annotation.RequestBody JsonNode scheme,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
-        var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
+        var changedBy = whoMadeChanges.changedBy(token.getSubject(), token.getId(), person);
         int version = SchemeVersionNumber.from(ifMatch);
         SchemeAtVersion changed = schemeService.changeScheme(id, version, scheme, changedBy);
         // With no ETag. The HTTP standard (RFC 9110, section 9.3.4) allows one only if what was sent was saved exactly
@@ -392,14 +398,14 @@ public class SchemeResource {
     public ResponseEntity<Scheme> addScheme(
             @Parameter(
                             description = "The work email address of the signed-in person who made the change. The API "
-                                    + "cannot check it.",
-                            required = true,
+                                    + "cannot check it. It is needed only when the API records who made each change, "
+                                    + "which it does not do on Heroku. Otherwise it is not read.",
                             schema = @Schema(type = "string", format = "email", maxLength = 254))
                     @RequestHeader(name = ChangedBy.HEADER, required = false)
                     @Nullable String person,
             @org.springframework.web.bind.annotation.RequestBody JsonNode scheme,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
-        var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
+        var changedBy = whoMadeChanges.changedBy(token.getSubject(), token.getId(), person);
         SchemeAtVersion added = schemeService.addScheme(scheme, changedBy);
         return ResponseEntity.created(URI.create("/v1/schemes/" + added.scheme().id()))
                 .eTag(SchemeVersionNumber.quoted(added.version()))

@@ -28,6 +28,7 @@ import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ChangeSetService;
 import uk.gov.business.fundingdata.service.ChangedBy;
+import uk.gov.business.fundingdata.service.WhoMadeChanges;
 
 @RestController
 @RequestMapping(path = "/v1/scheme-changes", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -54,9 +55,11 @@ public class ChangeSetResource {
             - Each scheme added, changed or closed gets a row in its history, and the rows from one set share its `changeSetId`. A scheme that is the same as the one held gets none.""";
 
     private final ChangeSetService changeSetService;
+    private final WhoMadeChanges whoMadeChanges;
 
-    public ChangeSetResource(ChangeSetService changeSetService) {
+    public ChangeSetResource(ChangeSetService changeSetService, WhoMadeChanges whoMadeChanges) {
         this.changeSetService = changeSetService;
+        this.whoMadeChanges = whoMadeChanges;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -110,14 +113,14 @@ public class ChangeSetResource {
     public ResponseEntity<ChangeSetResult> sendSchemeChanges(
             @Parameter(
                             description = "The work email address of the signed-in person who made the change. The API "
-                                    + "cannot check it.",
-                            required = true,
+                                    + "cannot check it. It is needed only when the API records who made each change, "
+                                    + "which it does not do on Heroku. Otherwise it is not read.",
                             schema = @Schema(type = "string", format = "email", maxLength = 254))
                     @RequestHeader(name = ChangedBy.HEADER, required = false)
                     @Nullable String person,
             @org.springframework.web.bind.annotation.RequestBody JsonNode changeSet,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
-        var changedBy = ChangedBy.of(token.getSubject(), token.getId(), person);
+        var changedBy = whoMadeChanges.changedBy(token.getSubject(), token.getId(), person);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(changeSetService.send(changeSet, changedBy));

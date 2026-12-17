@@ -25,7 +25,9 @@ public record NewScheme(
 
         @Schema(
                 types = {"string", "null"},
-                description = "Who last checked the details with the provider. Held but not published.")
+                description =
+                        "Who last checked the details with the provider. Held but not published. Not kept when the API "
+                                + "does not record who made each change, as on Heroku.")
         @Nullable String checkedBy) {
 
     /**

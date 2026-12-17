@@ -24,5 +24,6 @@ public record ChangedScheme(
                 types = {"string", "null"},
                 description =
                         "Who last checked the details with the provider. Held but not published. Kept as it is when "
-                                + "left out, and cleared by `null`.")
+                                + "left out, and cleared by `null`. Not kept when the API does not record who made each change, "
+                                + "as on Heroku.")
         @Nullable String checkedBy) {}

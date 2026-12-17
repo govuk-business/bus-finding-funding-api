@@ -3,6 +3,8 @@
 DATABASE_SSL_MODE: disable
 
 funding-data:
+  # On, as it will be in AWS. NotRecordingWhoMadeChangesTest turns it off.
+  record-who-made-changes: true
   personal-data:
     # Not while the tests run. The tests remove it themselves.
     first-removal-after: 1d
