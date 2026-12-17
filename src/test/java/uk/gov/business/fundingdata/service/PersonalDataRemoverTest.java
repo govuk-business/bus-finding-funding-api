@@ -166,15 +166,12 @@ class PersonalDataRemoverTest extends IntegrationTestBase {
         assertThat(history().at("/versions/0/person").asString()).isEqualTo(PERSON);
     }
 
+    // A change can name nobody, when the API does not record who made it (migration V10, FF-266). The API refuses one
+    // when it does. But a record cannot say its personal data was removed while the data is still there.
     @Test
-    void changeWithNobodyNamedIsStillRefusedByTheDatabase() {
-        for (var change : List.of(
-                "update scheme_changes set person = null where changed_at > now() - interval '1 day'",
-                "update scheme_changes set personal_data_removed_at = now()")) {
-            assertThatThrownBy(() -> jdbcClient.sql(change).update())
-                    .as(change)
-                    .isInstanceOf(DataIntegrityViolationException.class);
-        }
+    void recordCannotSayItsPersonalDataWasRemovedWhileItIsStillThere() {
+        var change = "update scheme_changes set personal_data_removed_at = now()";
+        assertThatThrownBy(() -> jdbcClient.sql(change).update()).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

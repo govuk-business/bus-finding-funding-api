@@ -8,10 +8,12 @@ import org.jspecify.annotations.Nullable;
  *
  * @param service the client the token was issued to
  * @param tokenId the token's own identifier
- * @param person the work email address of the person signed in to that client. The client says who it was, and
- *     the API cannot check it. That is why the write role is limited to named keys: see application ADR-008
+ * @param person the work email address of the person signed in to that client, or null when people are not recorded
+ *     (see {@link WhoMadeChanges}). The client says who it was, and the API cannot check it. That is why the write
+ *     role is limited to named keys: see application ADR-008
  */
-public record ChangedBy(String service, String tokenId, String person) {
+public record ChangedBy(
+        String service, String tokenId, @Nullable String person) {
 
     /** The header a client names the person in. */
     public static final String HEADER = "X-Changed-By";
@@ -36,5 +38,10 @@ public record ChangedBy(String service, String tokenId, String person) {
             throw new PersonNotGivenException();
         }
         return new ChangedBy(service, tokenId, person);
+    }
+
+    /** A change whose person is not recorded. */
+    public static ChangedBy withoutPerson(String service, String tokenId) {
+        return new ChangedBy(service, tokenId, null);
     }
 }

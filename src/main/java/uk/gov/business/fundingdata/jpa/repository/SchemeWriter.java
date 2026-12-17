@@ -162,9 +162,9 @@ public class SchemeWriter {
      *
      * @param service the client the token was issued to
      * @param tokenId the token's own identifier
-     * @param person the work email address of the person who made the change
+     * @param person the work email address of the person who made the change, or null when people are not recorded
      */
-    public void record(Change change, String service, String tokenId, String person) {
+    public void record(Change change, String service, String tokenId, @Nullable String person) {
         recordAll(List.of(change), service, tokenId, person, null);
     }
 
@@ -174,7 +174,7 @@ public class SchemeWriter {
      * @param changeSetId the set of changes they were saved in, or null for a change made on its own
      */
     public void recordAll(
-            List<Change> changes, String service, String tokenId, String person, @Nullable UUID changeSetId) {
+            List<Change> changes, String service, String tokenId, @Nullable String person, @Nullable UUID changeSetId) {
         int recorded = jdbcClient
                 .sql(RECORD_SQL)
                 .param(

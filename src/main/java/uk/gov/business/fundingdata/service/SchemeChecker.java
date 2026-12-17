@@ -58,10 +58,12 @@ class SchemeChecker {
 
     private final ListService listService;
     private final SchemeRepository schemeRepository;
+    private final WhoMadeChanges whoMadeChanges;
 
-    SchemeChecker(ListService listService, SchemeRepository schemeRepository) {
+    SchemeChecker(ListService listService, SchemeRepository schemeRepository, WhoMadeChanges whoMadeChanges) {
         this.listService = listService;
         this.schemeRepository = schemeRepository;
+        this.whoMadeChanges = whoMadeChanges;
     }
 
     /**
@@ -162,6 +164,11 @@ class SchemeChecker {
             checkNothingPermanentChanges(properties, held, id, type, origin);
             sourceType = properties.wasSent("sourceType") ? sourceType : held.sourceType();
             checkedBy = properties.wasSent("checkedBy") ? checkedBy : held.checkedBy();
+        }
+        // A name, like the person who made a change, is kept only when people are recorded. One held from before is
+        // removed by the next change.
+        if (!whoMadeChanges.recorded()) {
+            checkedBy = null;
         }
 
         checkDetailsAreForType(properties, held == null ? type : held.scheme().type());

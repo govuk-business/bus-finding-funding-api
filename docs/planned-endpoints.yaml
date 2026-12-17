@@ -402,11 +402,11 @@ paths:
         - `id` must be the ID in the address.
         - `type` cannot change. A loan that becomes a grant is a new scheme, and the old one is closed with `replacedBy` set.
         - `origin` never changes. Left out, or sent as `null`, it is kept as it is: it cannot be cleared. If it is sent with a value, that must be the scheme's origin.
-        - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held.
+        - `sourceType` and `checkedBy` are kept as they are when they are left out, because they are not in the published format. Send `null` to clear one. `GET /v1/scheme-origins` gives the values held. When the API does not record who made each change, as on Heroku, `checkedBy` is not kept, and one held from before is cleared by the scheme's next change, even if nothing else changes.
 
         If the scheme sent is the same as the one held, nothing is saved, the version stays the same and no history is recorded. The comparison is with the scheme as published, and with `sourceType` and `checkedBy` if they are sent. A scheme held for a whole county stays held that way until its `areas` change. If the county has no districts left, the scheme is published with an empty `areas`. Here that does not mean the same as leaving `areas` out: sent back empty, it keeps the scheme for that county, and left out or `null`, it opens the scheme to the whole of the UK.
 
-        The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).
+        The checks are made in this order, and the first that fails is the answer: the token (401), its role (403), the format of the request (415), whether the body can be read (400), the `X-Changed-By` header (400, and only when the API records who made each change), the `If-Match` header (428 if missing, 400 if it is not a version), whether the scheme exists (404), its version (412), and then every rule together (400).
 
         This is built (FF-234).
       security:
@@ -1617,7 +1617,7 @@ components:
             - string
             - 'null'
             minLength: 1
-            description: Who last checked the details with the provider. Held but not published.
+            description: Who last checked the details with the provider. Held but not published. Not kept when the API does not record who made each change, as on Heroku.
     ChangedScheme:
       description: A scheme to change. The published format, with what the API holds but does not publish. `origin` can be left out or `null`, and is then kept as it is.
       unevaluatedProperties: false
@@ -1641,7 +1641,7 @@ components:
             - string
             - 'null'
             minLength: 1
-            description: Who last checked the details with the provider. Held but not published. Kept as it is when left out, and cleared by `null`.
+            description: Who last checked the details with the provider. Held but not published. Kept as it is when left out, and cleared by `null`. Not kept when the API does not record who made each change, as on Heroku.
     SchemeInSet:
       description: A scheme in a set of changes. It has no `origin`, because the set has one.
       unevaluatedProperties: false
@@ -1660,7 +1660,7 @@ components:
             - string
             - 'null'
             minLength: 1
-            description: Who last checked the details with the provider. Held but not published. Kept as it is when left out, and cleared by `null`.
+            description: Who last checked the details with the provider. Held but not published. Kept as it is when left out, and cleared by `null`. Not kept when the API does not record who made each change, as on Heroku.
     ValidationProblem:
       description: An error, in the format set out in RFC 9457, with a list of every problem found.
       allOf:
@@ -1759,7 +1759,7 @@ components:
           - string
           - 'null'
           format: email
-          description: The work email address sent in `X-Changed-By`. Left out for `loaded`, and once it has been removed, two years after the change.
+          description: The work email address sent in `X-Changed-By`. Left out for `loaded`, when the API does not record who made each change, and once it has been removed, two years after the change.
           example: sam.jones@dsit.gov.uk
         changeSetId:
           type:
@@ -1776,7 +1776,7 @@ components:
           type:
           - string
           - 'null'
-          description: Who last checked the details with the provider, after this change. Left out once it has been removed, two years after the change.
+          description: Who last checked the details with the provider, after this change. Left out when the API does not record who made each change, and once it has been removed, two years after the change.
         scheme:
           type: object
           additionalProperties: true
@@ -1969,9 +1969,9 @@ components:
     ChangedBy:
       name: X-Changed-By
       in: header
-      required: true
+      required: false
       description: |-
-        The work email address of the signed-in person who made the change. Needed on every request that changes data, and on a check. If it is missing or is not an email address, the response is 400 with no list of `errors`, because the problem is not in the body. It is checked after the token and its role, and before the rules for a scheme.
+        The work email address of the signed-in person who made the change. Needed on every request that changes data, and on a check, when the API records who made each change (`RECORD_WHO_MADE_CHANGES`). On Heroku it does not, and the header is not read (FF-266). If it is missing or is not an email address, the response is 400 with no list of `errors`, because the problem is not in the body. It is checked after the token and its role, and before the rules for a scheme.
 
         The API cannot check this address. That is why only the Funding admin holds a token that can write (application ADR-008, decision 10). When tokens come from a managed service on AWS, the person will come from the token instead.
       schema:

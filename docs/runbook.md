@@ -112,6 +112,8 @@ Then revert the change on `main`, or the next deploy brings it back.
 
 ### Check that personal data is being removed
 
+On Heroku, `RECORD_WHO_MADE_CHANGES` is off, so no new personal data is kept, and the line below usually says `Records changed: 0`. When the API starts, it writes `Not recording who made each change to a scheme`. If it says `Recording` instead, remove the setting with `heroku config:unset RECORD_WHO_MADE_CHANGES -a govuk-business-funding-data`.
+
 The API removes work email addresses, and the names of those who checked schemes, from the history two years after each change. The [architecture](architecture.md#personal-data) document says why. It does this by itself, a minute after it starts and every six hours after that, and writes one line each time:
 
 ```sh
