@@ -3,7 +3,7 @@
 #   docker compose up -d --wait
 #
 # It uses the same major version of Postgres as Heroku, and port 5433, so it
-# can run alongside the TypeScript API's database on port 5432. The tests do
+# does not clash with another Postgres on the usual port, 5432. The tests do
 # not use it: they start their own database.
 #
 # To run the API in a container too, built from the Dockerfile:

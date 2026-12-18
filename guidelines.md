@@ -72,7 +72,7 @@ If the property has values for schemes already held, use two deploys. The first 
 - The tests need Docker, because `PostgresTestContainer` starts a real Postgres database. There is no in-memory database: the SQL relies on Postgres.
 - `IntegrationTestBase` loads the made-up example schemes in `src/test/resources/db/example-schemes.sql` before each test, so a test can change the data without affecting the next.
 - `JwtAuthorisationHelper` signs tokens for the tests. Use `setAuthorisation()` for a token that can read, or `setAuthorisation("A_ROLE")` for other roles. The usual test key can carry the write role. The second key, `secondKey()`, cannot, as a developer's cannot. To check a token is refused, change one thing about a good one, for example `token().issuer("someone-else").sign()`.
-- The files in `src/test/resources/expected` are the TypeScript API's responses. While both APIs exist, a change to the published format must be made in both.
+- The files in `src/test/resources/expected` were recorded from the TypeScript API this replaced. They fix the published format: change them only with a change to the format that Find funding has agreed to.
 
 ## Code style
 

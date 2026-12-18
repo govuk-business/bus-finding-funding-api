@@ -2,9 +2,9 @@
 
 A JSON API over the funding schemes that UK businesses can apply for: loans, grants and equity investment. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It began as a copy of the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api), in Java and [Spring Boot](https://spring.io/projects/spring-boot), to prove the approach before the team moves over. Schemes can now be added and changed through it as well. See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
+This is a prototype. It began as a copy of the two read endpoints of the [TypeScript funding data API](https://github.com/govuk-business/business-finding-funding-api), in Java and [Spring Boot](https://spring.io/projects/spring-boot), and has replaced it. Schemes are added and changed through it as well, by the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin). See Jira [FF-207](https://gov-uk.atlassian.net/browse/FF-207). It is written in Java 25, one of the core languages in the [GDS Way](https://gds-way.digital.cabinet-office.gov.uk/standards/programming-languages.html). It was started in Kotlin and moved to Java: [FF-208](https://gov-uk.atlassian.net/browse/FF-208) is the choice of language.
 
-It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the same tables and the same SQL as the TypeScript API, and publishes the same JSON. The tests check this against that API's own responses.
+It reads the schemes from a [Postgres](https://www.postgresql.org/) database, with the tables and the SQL it took over from the TypeScript API, and publishes the same JSON. The tests check this against responses recorded from that API.
 
 New to the code? Read [guidelines.md](guidelines.md) first.
 
@@ -55,8 +55,8 @@ The layout follows the Ministry of Justice's HMPPS services, which are written i
 | `src/main/java/.../config` | Settings: token checking, response headers, the specification and the database address |
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/main/resources/db/migration` | The SQL that creates the tables and fills the fixed lists, run by Flyway |
-| `src/test` | The tests. `src/test/resources/expected` holds the TypeScript API's responses, which this API must match |
-| `scripts/` | Make a key pair, issue a token, get a token for yourself, change the keys the API on Heroku accepts, deploy to Heroku, compare this API with the TypeScript one, copy schemes between databases |
+| `src/test` | The tests. `src/test/resources/expected` holds responses recorded from the TypeScript API, which this API must still match |
+| `scripts/` | Make a key pair, issue a token, get a token for yourself, change the keys the API on Heroku accepts, deploy to Heroku |
 | `http/` | Saved requests for IntelliJ's HTTP Client, which check their own answers |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
 
@@ -122,8 +122,6 @@ On Heroku a token is issued by the **Issue a token** workflow, so that nobody se
 3. If the `tokens` environment asks for approval, another member of the team approves the run.
 
 The workflow signs a token and checks the API accepts it. It then changes two of the client's settings on Heroku in one go: the token, and the API's address, which it sets to `FUNDING_API_URL` from the `tokens` environment. Heroku restarts the client once. Because both change together, the client never has a token for one API and the address of another. If the API refuses the token, the client is not given it. The summary of the run gives the date the token expires. Issue the next one before then.
-
-The first time the workflow is run for Find funding, it moves Find funding from the TypeScript API to this one. Copy the schemes into this API's database first (see [Funding data](#funding-data)), or Find funding will show no schemes. To move Find funding back, set its `FUNDING_API_URL` and `FUNDING_API_TOKEN` to the TypeScript API's address and token in one change: `heroku config:set FUNDING_API_URL=... FUNDING_API_TOKEN=... -a govuk-business-finding-funding`.
 
 A client must be on the list in `scripts/install-token.sh`, with its Heroku app, the names of its two settings and its role, before it can be given a token. That list is changed by pull request.
 
@@ -254,9 +252,9 @@ curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8080/
 
 A token made this way can only read. To add or change schemes, see [Get a local token with the write role](#get-a-local-token-with-the-write-role).
 
-- `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so it can run alongside the TypeScript API's database. It keeps its data when it is stopped.
+- `docker compose up -d --wait` starts a local Postgres database in Docker, on port 5433 so that it does not clash with another Postgres on the usual port, 5432. It keeps its data when it is stopped.
 - The `dev` profile runs the migrations when the API starts and connects to the local database without encryption.
-- The database starts with no schemes. See [Funding data](#funding-data) to copy some in.
+- The database starts with no schemes. See [Funding data](#funding-data) for how to load some.
 
 To stop the database, run `docker compose stop`. To delete it and start again, run `docker compose down --volumes`.
 
@@ -331,7 +329,7 @@ curl -X POST http://localhost:8080/v1/schemes \
 - The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. When `RECORD_WHO_MADE_CHANGES` is on, it refuses a request without one. When it is off, as on Heroku, the header is not read, and the name in `checkedBy` is not kept either.
 - Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
 - `origin` says where the scheme came from, and is required. See [Where schemes came from](#where-schemes-came-from).
-- A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that a copy removed, because its history is kept.
+- A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that is no longer held, because its history is kept.
 - Each scheme added is recorded in its history, with the service, the token's identifier, the time and, when `RECORD_WHO_MADE_CHANGES` is on, the person.
 
 ## Change or close a scheme
@@ -452,7 +450,7 @@ curl "http://localhost:8080/v1/scheme-origins?kind=workbook&reference=one-platfo
 - It needs the write role, because `checkedBy` can be a person's name.
 - Each filter can be given once. A scheme must match all of them.
 - `origin` is not the same as `sourceType`, which says how the scheme was found, for example whether it is a flagship national scheme.
-- Every scheme that was held before origins were recorded, and every scheme that `scripts/copy-schemes.sh` loads, has the origin `workbook`, `one-platform-workbook`.
+- Every scheme that was held before origins were recorded, and every scheme copied from the TypeScript API, has the origin `workbook`, `one-platform-workbook`. The Funding admin loads the workbook with the same origin, so an upload matches them.
 
 ## Run it in Docker
 
@@ -488,50 +486,26 @@ GitHub Actions builds the images and checks the API starts, answers a request wi
 The tests start the whole API and call it over HTTP, against a real Postgres database holding made-up example schemes. For each endpoint they check security, validation and the working case. Others check that:
 
 - no endpoint is without an access rule, apart from the open ones named in `ResourceSecurityTest`
-- the responses are exactly the TypeScript API's responses for the same schemes
-- the specification is well formed and describes the same paths, filters and scheme properties as the TypeScript API's
+- the responses are exactly those recorded from the TypeScript API for the same schemes
+- the specification is well formed and describes the same paths, filters and scheme properties as the TypeScript API's did
 - the fixed lists in the code match the database tables
 
 GitHub Actions runs the style check and the tests on every pull request and on each change to `main` (see `.github/workflows/test.yml`).
 
-### Compare with the TypeScript API
-
-`scripts/compare-apis.sh` asks both APIs for the list of schemes, the list with each filter and every scheme, and reports any difference in the JSON. Both must hold the same schemes.
-
-```sh
-CURRENT_API_URL=http://localhost:3001 NEW_API_URL=http://localhost:8080 \
-NEW_API_TOKEN="$(scripts/issue-token.sh --client compare --days 1)" scripts/compare-apis.sh
-```
-
-Add `CURRENT_API_TOKEN` when the TypeScript API needs its token.
-
 ## Funding data
 
-This API does not import the One Platform schema workbook. That stays in the TypeScript API until the work on where the data comes from ([FF-191](https://gov-uk.atlassian.net/browse/FF-191)) is settled. For the prototype, copy the schemes from the TypeScript API's database:
+The schemes come from TPX's One Platform schema workbook, which TPX and the Department for Business and Trade keep. Staff load it through the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin), which reads the workbook, shows what loading it would change, and on confirmation sends the changes to this API as one set. See [Send several changes as one set](#send-several-changes-as-one-set). Where the data comes from in future is being worked out in [FF-191](https://gov-uk.atlassian.net/browse/FF-191).
 
-```sh
-SOURCE_DATABASE_URL=postgres://funding:funding@host.docker.internal:5432/funding \
-TARGET_DATABASE_URL=postgres://funding:funding@host.docker.internal:5433/funding \
-scripts/copy-schemes.sh
-```
+The schemes on Heroku were copied from the TypeScript API before it was retired in December 2026. Loading the same workbook through the Funding admin publishes the same schemes, and refuses the same rows for the same reasons: [FF-245](https://gov-uk.atlassian.net/browse/FF-245) checked this. Until the Funding admin is given its token (see [Setting up the write key](#setting-up-the-write-key)), nothing on Heroku can change them.
 
-The target must already have its tables, so start the API with the `dev` profile, or run the release step, first.
+On a laptop, the database starts with no schemes. Either:
 
-To copy the schemes from the TypeScript API's Heroku database to this API's, after this API's first deploy (which runs the release step):
-
-```sh
-SOURCE_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-api)" \
-TARGET_DATABASE_URL="$(heroku config:get DATABASE_URL -a govuk-business-funding-data)" \
-scripts/copy-schemes.sh
-```
-
-**The copy replaces every scheme in the target.** A scheme that was added through this API, and is not in the source, is lost, and so is any change made through it. The history is kept. Every scheme in the target then has the workbook as its origin. Each scheme that the copy adds or changes gets a new version of kind `loaded` in its history. A scheme that the copy removes does not, so its history does not say that it has gone. Once schemes are added or changed through this API on Heroku, do not run the copy there again.
-
-The two APIs have separate databases. The TypeScript API's database is not shared or moved, so Find funding can be moved back to that API at any time while it exists. Its schemes are reloaded each time it is deployed, so copy them again after that if they have changed.
+- load the made-up example schemes that the tests use, as [Getting started](docs/getting-started.md) shows
+- or upload a copy of the workbook through the Funding admin, run on your laptop against this API. Start this API with your key on its list of write keys, as in [Get a local token with the write role](#get-a-local-token-with-the-write-role). In the Funding admin's `.env` file, set `FUNDING_API_URL=http://localhost:8080`, and `FUNDING_API_TOKEN` to a token from `scripts/issue-token.sh --client funding-admin --role FUNDING_DATA__RW --days 1`. The workbook is not kept in any repository, because it holds the names of the people who checked each scheme. Ask the team for a copy, and do not keep it longer than you need it
 
 ## Database
 
-The tables are the TypeScript API's, with one more, `scheme_changes`, which holds the history of each scheme. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README describes the tables and the rules the database enforces.
+The tables are those of the TypeScript API this replaced, with one more, `scheme_changes`, which holds the history of each scheme. The TypeScript API's four migration files were moved to `src/main/resources/db/migration` unchanged, and this API's own follow them. They are run by [Flyway](https://documentation.red-gate.com/fd), which records what it has run in the `flyway_schema_history` table. The TypeScript API's README, in its archived repository, describes the tables and the rules the database enforces.
 
 To change the tables or a fixed list, add a new file, named with the next number, for example `V9__add_business_advice.sql`. Never change a file that has been merged. A migration must still work with the code that was live before it, because a rollback does not undo it: add tables and columns rather than renaming or removing them.
 
@@ -570,7 +544,7 @@ The API never logs a token, any other request header, or the caller's IP address
 
 ## Deploy to Heroku
 
-The API runs on the Heroku app `govuk-business-funding-data`, as container images, with its own Heroku Postgres database. It sits beside the TypeScript API (`govuk-business-funding-api`), which has its own database.
+The API runs on the Heroku app `govuk-business-funding-data`, as container images, with its own Heroku Postgres database.
 
 ### How a deploy works
 
@@ -597,16 +571,16 @@ This only needs doing once, by someone with access to the Heroku app and admin a
 
 The first deploy cannot be rolled back, because there is no earlier version of the API on the app to go back to.
 
-## Differences from the TypeScript API
+## Differences from the TypeScript API it replaced
 
-The scheme JSON, the filters and the error format are the same. These are different:
+The scheme JSON, the filters and the error format are the same, so Find funding moved over by changing a setting. These are different:
 
 - a token is a signed token with a role and an expiry, not a shared secret, so a token without the role gets status 403
 - `/health` returns `"status":"UP"`, Spring Boot's format, not `{"status":"ok"}`
 - `/info`, `/health/liveness` and `/health/readiness` are new
 - `/v1/lists` is new. The TypeScript API did not publish the allowed values, so each caller kept its own copy
 - a request that is not a `GET` gets status 405, not 404
-- a request that asks for a format other than JSON, for example `Accept: text/html`, gets status 406. The TypeScript API sends JSON whatever is asked for
+- a request that asks for a format other than JSON, for example `Accept: text/html`, gets status 406. The TypeScript API sent JSON whatever was asked for
 - a path that does not exist gets status 401 without a token, and 404 with one
 - a plain HTTP request is refused with status 403, not sent on to HTTPS. A client that sends its token over plain HTTP has already exposed it, and a redirect would hide that mistake
 - Swagger UI is served by the API itself, not loaded from a CDN, and `/docs` redirects to `/swagger-ui/index.html`
@@ -615,7 +589,7 @@ The scheme JSON, the filters and the error format are the same. These are differ
 
 ## Repository settings
 
-The settings match the TypeScript API's repository: a protected `main` that needs a pull request, a code owner's review and the `test` check, with Dependabot, secret scanning and CodeQL turned on. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
+The repository has a protected `main` that needs a pull request, a code owner's review and the `test` check, with Dependabot, secret scanning and CodeQL turned on. GitHub Actions are pinned to a full commit SHA, with the version in a comment, as the organisation requires.
 
 ## Acknowledgements
 
