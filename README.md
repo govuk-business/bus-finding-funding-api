@@ -34,7 +34,7 @@ This README is the reference for settings, commands and tokens.
 | `/robots.txt` | Stops search engines crawling the API |
 
 - Reading the schemes and the lists needs a token with the role `FUNDING_DATA__RO`. See [Tokens](#tokens).
-- Adding or changing a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku no key is allowed to carry that role yet, so these can be done only on a laptop.
+- Adding or changing a scheme, and reading the history of one or where schemes came from, need a token with the role `FUNDING_DATA__RW`, which can also read. See [The write role](#the-write-role). On Heroku only the staff website's key may carry that role, so a developer can do these only on a laptop.
 - Any path not in the table above also needs a token, so a new endpoint cannot be left open by mistake.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format. Filters that are not recognised are errors, not ignored.
 - The client that asked for a scheme response can cache it for 5 minutes, and the lists for an hour, because they change only when a migration adds a value. Shared caches cannot keep either. The history of a scheme, and where schemes came from, are not cached at all, because they can hold personal data.
@@ -149,10 +149,16 @@ GitHub does not show a secret to anyone once it is stored, so after this the pri
 
 #### Setting up the write key
 
-This is done once, when the staff website is ready for its token, by someone with admin access to this repository and access to the Heroku apps.
+This was done on 18 December 2026. It is written down for when it needs doing again, for example for a new environment. It needs someone with admin access to this repository and access to the Heroku apps.
 
 1. In this repository, go to **Settings > Environments** and create an environment called `write-tokens`. Limit it to the `main` branch. Add the team as required reviewers and turn on **Prevent self-review**, so that each token needs a second person.
-2. Give it the same `FUNDING_API_URL` variable and `HEROKU_API_KEY` secret as the `tokens` environment. The Heroku key must be able to change the staff website's settings.
+2. Give it the same `FUNDING_API_URL` variable as the `tokens` environment, and a `HEROKU_API_KEY` secret that can change the staff website's settings. GitHub does not show a stored secret again, so make a new Heroku key and pass it straight to GitHub, so that nobody sees it:
+
+   ```sh
+   heroku authorizations:create --description "bus-finding-funding-api write-tokens" --short | gh secret set HEROKU_API_KEY --env write-tokens --repo govuk-business/bus-finding-funding-api
+   ```
+
+   The key can do anything your Heroku account can. It is listed, and can be revoked, under **Account settings > Applications** in Heroku.
 3. Add an environment variable called `FUNDING_ADMIN_APP`: the name of the staff website's Heroku app.
 4. Make the key pair, store the private key as a secret, give the API the public key, let that key carry the write role, then delete your copy:
 
@@ -496,7 +502,7 @@ GitHub Actions runs the style check and the tests on every pull request and on e
 
 The schemes come from TPX's One Platform schema workbook, which TPX and the Department for Business and Trade keep. Staff load it through the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin), which reads the workbook, shows what loading it would change, and on confirmation sends the changes to this API as one set. See [Send several changes as one set](#send-several-changes-as-one-set). Where the data comes from in future is being worked out in [FF-191](https://gov-uk.atlassian.net/browse/FF-191).
 
-The schemes on Heroku were copied from the TypeScript API before it was retired in December 2026. Loading the same workbook through the Funding admin publishes the same schemes, and refuses the same rows for the same reasons: [FF-245](https://gov-uk.atlassian.net/browse/FF-245) checked this. Until the Funding admin is given its token (see [Setting up the write key](#setting-up-the-write-key)), nothing on Heroku can change them.
+The schemes on Heroku were copied from the TypeScript API before it was retired in December 2026. Loading the same workbook through the Funding admin publishes the same schemes, and refuses the same rows for the same reasons: [FF-245](https://gov-uk.atlassian.net/browse/FF-245) checked this. Since 18 December 2026, staff change them on Heroku through the Funding admin. Its token was issued with a second person's approval, as [Setting up the write key](#setting-up-the-write-key) describes.
 
 On a laptop, the database starts with no schemes. Either:
 

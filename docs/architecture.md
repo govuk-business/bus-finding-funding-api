@@ -6,7 +6,7 @@ What the funding data API does, how a request passes through it, and why it is b
 
 GOV.UK Business is building Find funding, a website where a business answers a few questions and is shown the funding it could apply for: loans, grants and equity investment.
 
-This API holds the funding schemes and publishes them as JSON. Its clients are Find funding, which reads the schemes, and the Funding admin, the staff website that loads and changes them. On Heroku, the Funding admin is to be given its token in January 2027. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
+This API holds the funding schemes and publishes them as JSON. Its clients are Find funding, which reads the schemes, and the Funding admin, the staff website that loads and changes them. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
 
 It is a prototype. Schemes can be read, and added, changed and closed, one at a time or as a set. See [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how the endpoints look.
 
@@ -249,6 +249,5 @@ Three things are worth knowing:
 
 ## What is not here yet
 
-- The Funding admin's token on Heroku, so that staff can load the workbook there. See [Setting up the write key](../README.md#setting-up-the-write-key).
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).
