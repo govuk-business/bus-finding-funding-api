@@ -120,7 +120,7 @@ Then read `resource/SchemeResourceTest.java`, under `src/test/java`. It shows ho
 A good first change is one you can see. Try this, and then throw it away:
 
 1. In `service/SchemeNotFoundException.java`, change the wording of the message.
-2. Run `./gradlew build`. A test fails, because the wording of every error is checked against the TypeScript API that this API replaces.
+2. Run `./gradlew build`. A test fails, because the wording of every error is checked against responses recorded from the TypeScript API that this API replaced.
 3. Put the wording back.
 
 That test failing is the point. The published JSON, including the wording of errors, is a contract with the services that call this API.

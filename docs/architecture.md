@@ -6,7 +6,7 @@ What the funding data API does, how a request passes through it, and why it is b
 
 GOV.UK Business is building Find funding, a website where a business answers a few questions and is shown the funding it could apply for: loans, grants and equity investment.
 
-This API holds the funding schemes and publishes them as JSON. Find funding is its only client today. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
+This API holds the funding schemes and publishes them as JSON. Its clients are Find funding, which reads the schemes, and the Funding admin, the staff website that loads and changes them. On Heroku, the Funding admin is to be given its token in January 2027. Keeping the schemes behind an API means other services can use the same data later, and the work of collecting and checking schemes can change without the website changing.
 
 It is a prototype. Schemes can be read, and added, changed and closed, one at a time or as a set. See [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052) for what was decided and why, and [planned endpoints](planned-endpoints.yaml) for how the endpoints look.
 
@@ -15,10 +15,11 @@ flowchart LR
     business([A business]) --> website["Find funding<br/>Node.js website"]
     website -- "GET /v1/schemes<br/>with a token" --> api["Funding data API<br/>this repository"]
     api --> database[("Postgres<br/>the schemes")]
-    workbook["One Platform schema workbook<br/>kept by TPX and DBT"] -. "imported by the<br/>TypeScript API for now" .-> database
+    workbook["One Platform schema workbook<br/>kept by TPX and DBT"] -. "uploaded by staff" .-> admin["Funding admin<br/>staff website"]
+    admin -- "POST /v1/scheme-changes<br/>with a token" --> api
 ```
 
-The schemes come from a workbook kept by TPX and the Department for Business and Trade. Importing it is still done by the [TypeScript API](https://github.com/govuk-business/business-finding-funding-api) that this API replaces, and the schemes are copied across with `scripts/copy-schemes.sh`. Where the data comes from in future is being worked out in [FF-191](https://gov-uk.atlassian.net/browse/FF-191).
+The schemes come from a workbook kept by TPX and the Department for Business and Trade. Staff upload it to the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin), which shows what it would change and, when they confirm, sends the changes to this API as one set. Where the data comes from in future is being worked out in [FF-191](https://gov-uk.atlassian.net/browse/FF-191).
 
 ## The parts
 
@@ -71,7 +72,7 @@ A request to add a scheme, `POST /v1/schemes`, passes through the same layers, w
 
 1. **Spring Security** refuses any request that is not a read unless its token has the write role. It does this before the request's contents are read.
 2. **The resource** takes the scheme as it was sent, the service and the token's identifier from the token, and the person from the `X-Changed-By` header. `service/WhoMadeChanges` leaves the person out, and does not read the header, when the `RECORD_WHO_MADE_CHANGES` setting is off.
-3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules are those of the TypeScript API's import.
+3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules began as those of the TypeScript API's import, and the Funding admin checks a workbook by the same rules, so a row it passes is not refused here for the same reason.
 4. **The service** saves the scheme, reads it back in the published format, and records the change. All of that is one transaction: if any part fails, nothing is saved.
 
 If two requests add the same ID at the same moment, the database lets only one through, and the other gets status 409. An ID that was used by a scheme that is no longer held is refused too, because the history of that scheme is kept and the two would be mixed.
@@ -120,14 +121,14 @@ erDiagram
 ```
 
 - **`schemes`** holds what every scheme has: its name, provider, summary, status, amounts and dates.
-- **Where a scheme came from** is in the `origin_kind` and `origin_reference` columns of `schemes`: a workbook, the validator or a person who typed it in, and the source's own reference. It is not published. `GET /v1/scheme-origins` gives it to a client with the write role. By default a row has the One Platform workbook as its origin, for schemes loaded by `scripts/copy-schemes.sh`. The API always gives one. The columns are not the same as `source_type`, which says how a scheme was found.
+- **Where a scheme came from** is in the `origin_kind` and `origin_reference` columns of `schemes`: a workbook, the validator or a person who typed it in, and the source's own reference. It is not published. `GET /v1/scheme-origins` gives it to a client with the write role. By default a row has the One Platform workbook as its origin, as every scheme copied from the TypeScript API did. The API always gives one. The columns are not the same as `source_type`, which says how a scheme was found.
 - **`loan_details`, `grant_details`, `equity_details`** hold what only one type has. The database stops a loan having grant details.
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
-- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. No row is ever deleted, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, and so do every later migration and `scripts/copy-schemes.sh`.
+- **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. No row is ever deleted, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, so does every later migration, and so did each copy from the TypeScript API.
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 
-The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four are the TypeScript API's own, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
+The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four came from the TypeScript API this replaced, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
 
 ### Personal data
 
@@ -156,7 +157,7 @@ The name of whoever last checked a scheme with its provider (`checkedBy`) is fre
 
 `SchemeRepository` has one long query that returns each scheme as finished JSON. That is unusual in a Spring service, and deliberate.
 
-- It is the TypeScript API's query, unchanged, so the two publish the same thing and can be compared.
+- It is the TypeScript API's query, unchanged, so the published JSON stayed the same when Find funding moved over.
 - Reading a scheme through database mapping classes (JPA) would take a query for the scheme, one for its details and one for each of seven lists. The SQL takes one.
 
 Saving is different. `SchemeEntity` maps a scheme to its tables, and Hibernate works out the SQL that saves it. It is never used for reading.
@@ -224,7 +225,7 @@ The `Dockerfile` builds two images from the same code:
 
 The API keeps nothing in memory between requests and nothing on disk, so any number of copies can run side by side.
 
-For the prototype it runs on Heroku, as the app `govuk-business-funding-data`, beside the TypeScript API and with its own database. Each change merged to `main` is deployed by GitHub Actions, which pushes the two images to Heroku and releases them. The plan is to move to the GOV.UK Business platform on AWS, where the same images can run. The [README](../README.md#deploy-to-heroku) describes the deploy, and the [runbook](runbook.md) how to look after it.
+For the prototype it runs on Heroku, as the app `govuk-business-funding-data`, with its own database. Each change merged to `main` is deployed by GitHub Actions, which pushes the two images to Heroku and releases them. The plan is to move to the GOV.UK Business platform on AWS, where the same images can run. The [README](../README.md#deploy-to-heroku) describes the deploy, and the [runbook](runbook.md) how to look after it.
 
 ## How it is tested
 
@@ -232,7 +233,7 @@ The tests start the whole API and call it over HTTP, against a real Postgres dat
 
 Three things are worth knowing:
 
-- **The files in `src/test/resources/expected` are the TypeScript API's own responses.** The tests check this API returns exactly the same, so the two cannot drift while both exist.
+- **The files in `src/test/resources/expected` were recorded from the TypeScript API this replaced.** The tests check this API still returns exactly the same, so the published format cannot change by accident. Change them only with a change to the format that Find funding has agreed to.
 - **Each endpoint is tested in three groups:** security, validation and the working cases.
 - **Some tests guard a rule, not a feature.** One fails if an endpoint has no access rule. One fails if a fixed list in the code differs from its table. One fails if any response sets a cookie.
 
@@ -242,12 +243,12 @@ Three things are worth knowing:
 | -------- | --- | -------------------- |
 | Java on Spring Boot | Java is a core language in the GDS Way, and the developers joining the team are Java developers. The prototype was started in Kotlin and moved | [FF-208](https://gov-uk.atlassian.net/browse/FF-208) |
 | The structure of the HMPPS services, without their libraries | Their conventions are proven and open. Their build plugin and library are tied to HMPPS sign-in and hosting | [FF-207](https://gov-uk.atlassian.net/browse/FF-207) |
-| SQL for reading schemes | One query, and it can be checked against the TypeScript API | [Guidelines](../guidelines.md#layers) |
+| SQL for reading schemes | One query, carried over from the TypeScript API, so the published JSON stayed the same | [Guidelines](../guidelines.md#layers) |
 | Tokens the team signs itself | A stop-gap until tokens come from a managed service on AWS | [README](../README.md#tokens) |
-| The same published JSON as the TypeScript API | Find funding can switch from one to the other by changing a setting | [README](../README.md#differences-from-the-typescript-api) |
+| The same published JSON as the TypeScript API it replaced | Find funding moved over by changing a setting | [README](../README.md#differences-from-the-typescript-api-it-replaced) |
 
 ## What is not here yet
 
-- The import of the One Platform schema workbook.
+- The Funding admin's token on Heroku, so that staff can load the workbook there. See [Setting up the write key](../README.md#setting-up-the-write-key).
 - Deployment to AWS.
 - A check for null in the build ([FF-209](https://gov-uk.atlassian.net/browse/FF-209)).

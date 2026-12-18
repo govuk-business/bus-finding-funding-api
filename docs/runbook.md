@@ -13,7 +13,7 @@ How to look after the funding data API when it is running.
 | What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted |
 | Who owns it | The GOV.UK Business Find funding team (`@govuk-business/govuk-business-finding-funding-dev`) |
 | Where it runs | The Heroku app `govuk-business-funding-data`. Its address is on the `heroku` environment in GitHub (**Code > Deployments**) |
-| Where its database is | Heroku Postgres, attached to the same app. Separate from the TypeScript API's database |
+| Where its database is | Heroku Postgres, attached to the same app |
 | Hours of support | To be written. It is a prototype, with no out of hours support |
 
 ## Is it healthy?
@@ -106,9 +106,9 @@ Run `heroku releases -a govuk-business-funding-data` to find the version to go b
 
 Then revert the change on `main`, or the next deploy brings it back.
 
-### Copy schemes from the TypeScript API
+### Load the schemes again
 
-`scripts/copy-schemes.sh` replaces the schemes in one database with those in another. See the [README](../README.md#funding-data). It refuses to copy from a database with no schemes. It records each scheme it adds or changes in the history, and gives every scheme the workbook as its origin. Any scheme added through this API is lost, and any change made through it, so do not run it on Heroku once schemes are added or changed there.
+If the database is lost or emptied, staff load the latest workbook again through the Funding admin. The schemes come back, but their history does not. On Heroku this needs the Funding admin's token: see [Setting up the write key](../README.md#setting-up-the-write-key).
 
 ### Check that personal data is being removed
 
@@ -128,7 +128,7 @@ heroku logs -n 1500 -a govuk-business-funding-data | grep -i 'personal data'
 
 The database on Heroku is not backed up. Heroku is for trying out what the API does. Before the API is used in production it moves to the GOV.UK Business platform on AWS, with its database on Amazon RDS, and backups are set up there. The Lead Technical Architect for GOV.UK Business decided this on 16 December 2026.
 
-So a change made through the API on Heroku cannot be recovered if the database is lost. Until schemes are changed through it, they can be copied again from the TypeScript API.
+So a change made through the API on Heroku cannot be recovered if the database is lost. The schemes can be loaded again from the latest workbook, as in [Load the schemes again](#load-the-schemes-again), but their history is lost.
 
 The database is on Heroku's `essential-0` plan. To check that there are still no backups, and no schedule for making them:
 

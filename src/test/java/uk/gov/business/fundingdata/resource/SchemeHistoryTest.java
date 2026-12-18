@@ -321,7 +321,7 @@ class SchemeHistoryTest extends IntegrationTestBase {
                         .isEqualTo(count(client, "schemes"))
                         .isEqualTo(count(client, "scheme_changes where change = 'loaded' and person is null"));
 
-                // scripts/copy-schemes.sh calls the function when the tables are not on the search path.
+                // The copies from the TypeScript API called the function when the tables were not on the search path.
                 client.sql("update schemes set name = 'Another name'").update();
                 var elsewhere = new DriverManagerDataSource(
                         ownUrl + (ownUrl.contains("?") ? "&" : "?") + "currentSchema=information_schema",
