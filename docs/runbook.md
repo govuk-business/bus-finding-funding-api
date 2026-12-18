@@ -9,8 +9,8 @@ How to look after the funding data API when it is running.
 | | |
 | --- | --- |
 | What it does | Publishes funding schemes as JSON to GOV.UK Business services |
-| Who uses it | Find funding. No one else yet |
-| What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted |
+| Who uses it | Find funding, which reads the schemes, and the Funding admin, the staff website that loads and changes them |
+| What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted. Staff cannot load or change schemes through the Funding admin |
 | Who owns it | The GOV.UK Business Find funding team (`@govuk-business/govuk-business-finding-funding-dev`) |
 | Where it runs | The Heroku app `govuk-business-funding-data`. Its address is on the `heroku` environment in GitHub (**Code > Deployments**) |
 | Where its database is | Heroku Postgres, attached to the same app |
@@ -64,8 +64,10 @@ The API accepts a token signed with any of these keys. `scripts/public-keys.sh l
 | Fingerprint | Whose | Private key kept | Can carry the write role |
 | ----------- | ----- | ---------------- | ------------------------ |
 | `79a101b86598d7d0` | The **Issue a token** workflow, for clients that read | As the `TOKEN_PRIVATE_KEY` secret of the `tokens` environment in GitHub | No |
+| `e3e6365d6718ceab` | Michael Willis, for calling the API from the command line | On his laptop, in `~/.funding-api-key` | No |
+| `6ca115d0b5dd382c` | The **Issue a token** workflow, for the staff website | As the `TOKEN_WRITE_PRIVATE_KEY` secret of the `write-tokens` environment in GitHub | Yes |
 
-There is no key for the staff website yet. When there is, it is the only one that can carry the write role, and its private key is the `TOKEN_WRITE_PRIVATE_KEY` secret of the `write-tokens` environment. The [README](../README.md#setting-up-the-write-key) has the steps.
+The staff website's key, added on 18 December 2026, is the only one that can carry the write role. The [README](../README.md#setting-up-the-write-key) has the steps that set it up.
 
 To add a developer's key, see [Call the API on Heroku from the command line](../README.md#call-the-api-on-heroku-from-the-command-line).
 
@@ -94,7 +96,9 @@ scripts/public-keys.sh remove <fingerprint>
 
 Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. If the key could carry the write role, the script takes it off that list first. Take the key off the list above.
 
-If it was the workflow's key, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
+If it was the workflow's key for clients that read, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
+
+If it was the staff website's key, the Funding admin cannot read or change schemes until it has a new token. Make a new key pair and store its private key as in [Setting up the write key](../README.md#setting-up-the-write-key), add the public key and let it carry the write role with `scripts/public-keys.sh allow-write`, issue the Funding admin a new token, then remove the old key. Issuing the token needs a second person's approval.
 
 ### Deploy a new version
 
