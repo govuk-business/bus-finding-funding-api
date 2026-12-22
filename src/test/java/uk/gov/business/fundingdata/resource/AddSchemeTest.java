@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.business.fundingdata.config.OpenApiConfiguration;
 import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.integration.IntegrationTestBase;
@@ -330,6 +331,50 @@ class AddSchemeTest extends IntegrationTestBase {
 
         private static Arguments wrong(String property, String value, String pointer, String code) {
             return Arguments.of(property, value, pointer, code);
+        }
+
+        // What the specification says, and not what the code holds, so that a service relying on it is not misled. Each
+        // scheme has an empty name as well, so that none is saved and a detail that is allowed shows no problem.
+        @Test
+        void eachTypeRefusesExactlyTheDetailsTheSpecificationMarksForAnother() {
+            var specification = jsonMapper.readTree(webTestClient
+                    .get()
+                    .uri("/openapi.json")
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(String.class)
+                    .returnResult()
+                    .getResponseBody());
+            var properties = specification.at("/components/schemas/Scheme/properties");
+            var marked = 0;
+            for (JsonNode type : specification.at("/components/schemas/Scheme/properties/type/enum")) {
+                for (Map.Entry<String, JsonNode> property : properties.properties()) {
+                    JsonNode forType = property.getValue().get(OpenApiConfiguration.FOR_TYPE);
+                    if (forType == null) {
+                        continue;
+                    }
+                    marked++;
+                    var scheme = (ObjectNode) jsonMapper.readTree(SMALLEST);
+                    scheme.put("type", type.asString()).put("name", "");
+                    if (property.getValue().path("type").toString().contains("\"boolean\"")) {
+                        scheme.put(property.getKey(), true);
+                    } else {
+                        scheme.put(property.getKey(), "Some");
+                    }
+                    var expected = new ArrayList<Tuple>(List.of(tuple("/name", "empty")));
+                    if (!forType.asString().equals(type.asString())) {
+                        expected.add(tuple("/" + property.getKey(), "only-for-type"));
+                    }
+
+                    assertThat(errors(send(scheme.toString())))
+                            .describedAs(property.getKey() + " on a " + type.asString())
+                            .extracting(Error::pointer, Error::code)
+                            .containsExactlyInAnyOrderElementsOf(expected);
+                }
+            }
+            assertThat(marked).isEqualTo(27);
+            assertNothingSaved();
         }
 
         // The rest of the scheme is right, so this also checks that one problem is reported as one.

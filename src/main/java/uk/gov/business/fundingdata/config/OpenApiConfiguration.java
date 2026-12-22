@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,12 +20,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import uk.gov.business.fundingdata.constants.FundingType;
 import uk.gov.business.fundingdata.constants.OriginKind;
 import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.ChangeSet;
 import uk.gov.business.fundingdata.dto.ChangedScheme;
 import uk.gov.business.fundingdata.dto.NewScheme;
 import uk.gov.business.fundingdata.dto.Origin;
+import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.dto.SchemeInSet;
 
 /**
@@ -98,6 +101,27 @@ public class OpenApiConfiguration {
                 sent.setUnevaluatedProperties(NOTHING_ELSE);
             });
             schemas.get(ChangeSet.class.getSimpleName()).addProperty("origin", closed("WorkbookOrigin"));
+        };
+    }
+
+    /** The name of the mark on a property of a scheme that only a scheme of one type can have. */
+    public static final String FOR_TYPE = "x-for-type";
+
+    /**
+     * Marks each property of a scheme that only a scheme of one type can have with that type, so that a service can
+     * check a scheme before it is sent. It is the rule the API refuses a scheme by.
+     */
+    @Bean
+    public GlobalOpenApiCustomizer typeOfEachDetail() {
+        return specification -> {
+            Schema<?> scheme = specification.getComponents().getSchemas().get(Scheme.class.getSimpleName());
+            for (FundingType type : FundingType.values()) {
+                for (String detail : type.getDetails()) {
+                    Schema<?> property = Objects.requireNonNull(
+                            scheme.getProperties().get(detail), "A scheme has no property " + detail);
+                    property.addExtension(FOR_TYPE, type.getCode());
+                }
+            }
         };
     }
 
