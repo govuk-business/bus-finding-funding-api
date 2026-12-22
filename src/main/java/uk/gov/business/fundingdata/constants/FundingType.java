@@ -8,19 +8,24 @@ import java.util.stream.Stream;
  * match.
  */
 public enum FundingType {
-    LOAN("loan", "Loan"),
-    GRANT("grant", "Grant"),
-    EQUITY("equity", "Equity investment");
+    LOAN("loan", "Loan", List.of("interestRate", "repaymentTerm", "fees")),
+    GRANT("grant", "Grant", List.of("contribution", "paidInArrears", "subsidyControlApplies")),
+    EQUITY(
+            "equity",
+            "Equity investment",
+            List.of("investmentType", "ownershipExchangeRequired", "followOnInvestmentAvailable"));
 
     private static final List<String> CODES =
             Stream.of(values()).map(FundingType::getCode).toList();
 
     private final String code;
     private final String description;
+    private final List<String> details;
 
-    FundingType(String code, String description) {
+    FundingType(String code, String description, List<String> details) {
         this.code = code;
         this.description = description;
+        this.details = details;
     }
 
     /** The value used in the database and in the published format. */
@@ -30,6 +35,14 @@ public enum FundingType {
 
     public String getDescription() {
         return description;
+    }
+
+    /**
+     * The properties of a scheme that only a scheme of this type can have. The API refuses them on any other, and
+     * the specification marks each with its type.
+     */
+    public List<String> getDetails() {
+        return details;
     }
 
     /** The code of every type, in the order they are listed here. */

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.business.fundingdata.config.OpenApiConfiguration;
 import uk.gov.business.fundingdata.constants.OriginKind;
 
 class OpenApiDocsTest extends IntegrationTestBase {
@@ -23,6 +25,33 @@ class OpenApiDocsTest extends IntegrationTestBase {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Test
+    void specificationMarksEachDetailThatIsOnlyForOneType() {
+        var spec = specification();
+        var marks = new TreeMap<String, String>();
+        for (Map.Entry<String, JsonNode> property :
+                spec.at("/components/schemas/Scheme/properties").properties()) {
+            JsonNode type = property.getValue().get(OpenApiConfiguration.FOR_TYPE);
+            if (type != null) {
+                marks.put(property.getKey(), type.asString());
+            }
+        }
+
+        assertThat(marks)
+                .containsExactlyInAnyOrderEntriesOf(Map.of(
+                        "interestRate", "loan",
+                        "repaymentTerm", "loan",
+                        "fees", "loan",
+                        "contribution", "grant",
+                        "paidInArrears", "grant",
+                        "subsidyControlApplies", "grant",
+                        "investmentType", "equity",
+                        "ownershipExchangeRequired", "equity",
+                        "followOnInvestmentAvailable", "equity"));
+        // And nowhere else in the specification.
+        assertThat(spec.findValues(OpenApiConfiguration.FOR_TYPE)).hasSize(marks.size());
+    }
 
     @Test
     void specificationIsPublishedWithoutTokenInOpenApi31() {

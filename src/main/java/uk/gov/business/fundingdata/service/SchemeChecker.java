@@ -50,12 +50,6 @@ class SchemeChecker {
 
     private static final Set<String> PREMISES_TENURES = Set.of("own", "rent", "either");
 
-    // The details that only one type of funding has.
-    private static final Map<FundingType, List<String>> DETAILS = Map.of(
-            FundingType.LOAN, List.of("interestRate", "repaymentTerm", "fees"),
-            FundingType.GRANT, List.of("contribution", "paidInArrears", "subsidyControlApplies"),
-            FundingType.EQUITY, List.of("investmentType", "ownershipExchangeRequired", "followOnInvestmentAvailable"));
-
     private final ListService listService;
     private final SchemeRepository schemeRepository;
     private final WhoMadeChanges whoMadeChanges;
@@ -438,7 +432,7 @@ class SchemeChecker {
             if (funding.getCode().equals(type)) {
                 continue;
             }
-            for (String detail : DETAILS.getOrDefault(funding, List.of())) {
+            for (String detail : funding.getDetails()) {
                 if (properties.has(detail)) {
                     properties.problem(
                             detail,

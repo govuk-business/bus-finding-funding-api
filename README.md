@@ -334,6 +334,7 @@ curl -X POST http://localhost:8080/v1/schemes \
 
 - The `X-Changed-By` header is the work email address of the person signed in to the service that sends the request. The API cannot check it. When `RECORD_WHO_MADE_CHANGES` is on, it refuses a request without one. When it is off, as on Heroku, the header is not read, and the name in `checkedBy` is not kept either.
 - Everything wrong with the scheme is reported in one response. Each problem says where it is, has a code that does not change, and is described in words that can be shown to a person. The rules are in the [specification](#what-it-includes).
+- Some details are only for one type of funding, such as `interestRate` for a loan. A scheme of another type with one of them is refused. The specification marks each of these details with its type, as `"x-for-type": "loan"`, so that a service can check a scheme before sending it. The marks are taken from the same rule the API checks against.
 - `origin` says where the scheme came from, and is required. See [Where schemes came from](#where-schemes-came-from).
 - A scheme with an ID that is already used is refused with status 409. So is one with the ID of a scheme that is no longer held, because its history is kept.
 - Each scheme added is recorded in its history, with the service, the token's identifier, the time and, when `RECORD_WHO_MADE_CHANGES` is on, the person.
