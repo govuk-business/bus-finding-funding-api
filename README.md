@@ -125,6 +125,8 @@ The workflow signs a token and checks the API accepts it. It then changes two of
 
 A client must be on the list in `scripts/install-token.sh`, with its Heroku app, the names of its two settings and its role, before it can be given a token. That list is changed by pull request.
 
+The clients that only read are Find funding (`find-funding`) and the funding validator (`funding-validator`).
+
 The staff website (`funding-admin`) is the one client given [the write role](#the-write-role). Its token is issued by a second job of the same workflow, signed with a key of its own. That key is a secret of a second environment, `write-tokens`, so a second person must approve each run that uses it, and can see from the environment's name what they are approving.
 
 #### Setting it up

@@ -44,6 +44,13 @@ case "$CLIENT" in
     url_setting="FUNDING_API_URL"
     role="FUNDING_DATA__RO"
     ;;
+  funding-validator)
+    # It reads what a scheme is, the allowed values and the published schemes.
+    heroku_app="bus-find-funding-validator"
+    token_setting="FUNDING_DATA_API_TOKEN"
+    url_setting="FUNDING_DATA_API_ADDRESS"
+    role="FUNDING_DATA__RO"
+    ;;
   funding-admin)
     # The staff website. Its app's name is a variable of the "write-tokens"
     # environment in GitHub, so that renaming the app needs no change here.
