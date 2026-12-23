@@ -9,8 +9,8 @@ How to look after the funding data API when it is running.
 | | |
 | --- | --- |
 | What it does | Publishes funding schemes as JSON to GOV.UK Business services |
-| Who uses it | Find funding, which reads the schemes, and the Funding admin, the staff website that loads and changes them |
-| What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted. Staff cannot load or change schemes through the Funding admin |
+| Who uses it | Find funding, which reads the schemes, the funding validator, which reads them to prepare drafts, and the Funding admin, the staff website that loads and changes them |
+| What happens if it is down | Find funding keeps showing the schemes it last read, until it is restarted. Staff cannot load or change schemes through the Funding admin, and the funding validator cannot build drafts |
 | Who owns it | The GOV.UK Business Find funding team (`@govuk-business/govuk-business-finding-funding-dev`) |
 | Where it runs | The Heroku app `govuk-business-funding-data`. Its address is on the `heroku` environment in GitHub (**Code > Deployments**) |
 | Where its database is | Heroku Postgres, attached to the same app |
@@ -84,7 +84,7 @@ To stop every change to schemes at once, for example if the staff website's toke
 scripts/public-keys.sh stop-write <fingerprint>
 ```
 
-The staff website's token is then refused, for reading as well, until it has a token from a new key. Find funding is not affected. To let a key carry the role, after adding the key: `scripts/public-keys.sh allow-write <fingerprint>`.
+The staff website's token is then refused, for reading as well, until it has a token from a new key. Find funding and the funding validator are not affected. To let a key carry the role, after adding the key: `scripts/public-keys.sh allow-write <fingerprint>`.
 
 ### Remove a key
 
@@ -96,7 +96,7 @@ scripts/public-keys.sh remove <fingerprint>
 
 Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. If the key could carry the write role, the script takes it off that list first. Take the key off the list above.
 
-If it was the workflow's key for clients that read, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
+If it was the workflow's key for clients that read, Find funding and the funding validator stop reading schemes until they have new tokens. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue each of them a new token, then remove the old key.
 
 If it was the staff website's key, the Funding admin cannot read or change schemes until it has a new token. Make a new key pair and store its private key as in [Setting up the write key](../README.md#setting-up-the-write-key), add the public key and let it carry the write role with `scripts/public-keys.sh allow-write`, issue the Funding admin a new token, then remove the old key. Issuing the token needs a second person's approval.
 

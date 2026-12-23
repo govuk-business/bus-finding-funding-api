@@ -25,6 +25,7 @@ on:
         type: choice
         options:
           - find-funding
+          - funding-validator
           - funding-admin
       days:
         description: How many days the token lasts, from 1 to 366
