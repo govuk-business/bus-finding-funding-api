@@ -28,6 +28,7 @@ public class ListService {
                 listRepository.findValues(ListTable.LEGAL_STRUCTURES),
                 listRepository.findValues(ListTable.SPEND_TYPES),
                 listRepository.findValues(ListTable.SUPPORT_SPEEDS),
-                listRepository.findAreas());
+                listRepository.findAreas(),
+                listRepository.findAreaGroups());
     }
 }

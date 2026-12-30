@@ -9,7 +9,10 @@ import java.util.List;
  * The fixed lists, in the format the API publishes. Each property is named after the property of a scheme it
  * gives the values for, where there is one.
  */
-@Schema(description = "The fixed lists that the values in a scheme come from. Each list is in order of name.")
+@Schema(
+        description =
+                "The fixed lists that the values in a scheme come from. Each list is in order of name. "
+                        + "`areaGroups` is the exception: it is for finding local authorities, and a scheme cannot have a group.")
 public record Lists(
         @Schema(description = "The values a scheme's `type` can have.", requiredMode = REQUIRED)
         List<ListValue> fundingTypes,
@@ -41,4 +44,12 @@ public record Lists(
                         + "name. A scheme gives its countries and regions by name and its local authorities by "
                         + "code. A scheme for a county is published as the districts in it.",
                 requiredMode = REQUIRED)
-        List<AreaValue> areas) {}
+        List<AreaValue> areas,
+
+        @Schema(
+                description =
+                        "Combined authorities and metropolitan counties, each with the local authorities in it, in "
+                                + "order of name. They are for finding the local authorities a name stands for, and are not "
+                                + "values a scheme can have.",
+                requiredMode = REQUIRED)
+        List<AreaGroup> areaGroups) {}

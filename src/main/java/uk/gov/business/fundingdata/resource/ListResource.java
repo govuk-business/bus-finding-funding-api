@@ -43,7 +43,8 @@ public class ListResource {
             summary = "Get the allowed values",
             description = "Returns every fixed list that the values in a scheme come from, such as the sectors "
                     + "and the areas, with the code and name of each value. Use it to check a scheme before "
-                    + "sending it, or to offer people the choices. Requires role " + Roles.READ,
+                    + "sending it, or to offer people the choices. Also returns the combined authorities and "
+                    + "metropolitan counties, to find the local authorities in each. Requires role " + Roles.READ,
             responses = {
                 @ApiResponse(responseCode = "200", description = "The lists."),
                 @ApiResponse(

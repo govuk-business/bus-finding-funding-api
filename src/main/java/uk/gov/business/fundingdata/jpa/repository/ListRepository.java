@@ -6,6 +6,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import uk.gov.business.fundingdata.dto.AreaGroup;
 import uk.gov.business.fundingdata.dto.AreaValue;
 import uk.gov.business.fundingdata.dto.ListValue;
 
@@ -24,6 +25,15 @@ public class ListRepository {
                where cd.county_code = a.code) as districts
             from areas a
             order by array_position(array['country', 'region', 'county', 'local-authority'], a.level), a.name, a.code""";
+
+    private static final String AREA_GROUPS_SQL = """
+            select g.code, g.name, g.kind,
+              array(select m.local_authority_code
+                    from area_group_members m
+                    where m.group_code = g.code
+                    order by m.local_authority_code) as local_authorities
+            from area_groups g
+            order by g.name, g.kind, g.code""";
 
     private final JdbcClient jdbcClient;
 
@@ -49,6 +59,16 @@ public class ListRepository {
                         rs.getString("name"),
                         rs.getString("level"),
                         strings(rs.getArray("districts"))))
+                .list();
+    }
+
+    /** Every combined authority and metropolitan county, in name order. Of two with one name, the authority is first. */
+    public List<AreaGroup> findAreaGroups() {
+        return jdbcClient
+                .sql(AREA_GROUPS_SQL)
+                .query((rs, _) -> new AreaGroup(
+                        rs.getString("code"), rs.getString("name"), rs.getString("kind"), List.of((String[])
+                                rs.getArray("local_authorities").getArray())))
                 .list();
     }
 
