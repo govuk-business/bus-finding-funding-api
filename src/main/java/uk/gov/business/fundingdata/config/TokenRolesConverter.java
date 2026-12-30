@@ -3,6 +3,7 @@ package uk.gov.business.fundingdata.config;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -25,12 +26,14 @@ public class TokenRolesConverter implements Converter<Jwt, AbstractAuthenticatio
 
     private static final String ROLE_PREFIX = "ROLE_";
 
+    private static final Set<String> CHANGING = Set.of(Roles.WRITE, Roles.PAGE_UNCHANGED);
+
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
         var roles = new LinkedHashSet<>(roles(jwt));
-        // A token that can change the schemes can read them too, so an endpoint for reading names only the
+        // A token that can change anything can read the schemes too, so an endpoint for reading names only the
         // read role.
-        if (roles.contains(Roles.WRITE)) {
+        if (canChange(jwt)) {
             roles.add(Roles.READ);
         }
 
@@ -46,7 +49,7 @@ public class TokenRolesConverter implements Converter<Jwt, AbstractAuthenticatio
      * token with or without the prefix that Spring Security expects.
      *
      * <p>{@link WriteKeyValidator} reads the roles here as well, so the two can never disagree about whether a
-     * token carries the write role.
+     * token carries a role that changes anything.
      */
     static List<String> roles(Jwt jwt) {
         List<String> roles = jwt.getClaimAsStringList(ROLES_CLAIM);
@@ -57,5 +60,10 @@ public class TokenRolesConverter implements Converter<Jwt, AbstractAuthenticatio
                 .filter(Objects::nonNull)
                 .map(role -> role.startsWith(ROLE_PREFIX) ? role.substring(ROLE_PREFIX.length()) : role)
                 .toList();
+    }
+
+    /** Whether a token carries a role that changes anything: the write role, or the one for unchanged pages. */
+    static boolean canChange(Jwt jwt) {
+        return roles(jwt).stream().anyMatch(CHANGING::contains);
     }
 }

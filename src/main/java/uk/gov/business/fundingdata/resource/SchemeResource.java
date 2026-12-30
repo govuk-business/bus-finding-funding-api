@@ -36,6 +36,7 @@ import uk.gov.business.fundingdata.config.OpenApiConfiguration;
 import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.ChangedScheme;
 import uk.gov.business.fundingdata.dto.NewScheme;
+import uk.gov.business.fundingdata.dto.PageUnchanged;
 import uk.gov.business.fundingdata.dto.Problem;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.dto.SchemeAtVersion;
@@ -43,6 +44,7 @@ import uk.gov.business.fundingdata.dto.SchemeHistory;
 import uk.gov.business.fundingdata.dto.SchemeList;
 import uk.gov.business.fundingdata.dto.ValidationProblem;
 import uk.gov.business.fundingdata.service.ChangedBy;
+import uk.gov.business.fundingdata.service.PageUnchangedService;
 import uk.gov.business.fundingdata.service.SchemeService;
 import uk.gov.business.fundingdata.service.SchemeVersionNumber;
 import uk.gov.business.fundingdata.service.UnknownFilterException;
@@ -118,10 +120,13 @@ public class SchemeResource {
             History cannot be changed or removed through the API. A scheme that was put in the database by an import, and not through the API, has a first version of kind `loaded`.""";
 
     private final SchemeService schemeService;
+    private final PageUnchangedService pageUnchangedService;
     private final WhoMadeChanges whoMadeChanges;
 
-    public SchemeResource(SchemeService schemeService, WhoMadeChanges whoMadeChanges) {
+    public SchemeResource(
+            SchemeService schemeService, PageUnchangedService pageUnchangedService, WhoMadeChanges whoMadeChanges) {
         this.schemeService = schemeService;
+        this.pageUnchangedService = pageUnchangedService;
         this.whoMadeChanges = whoMadeChanges;
     }
 
@@ -411,6 +416,56 @@ public class SchemeResource {
                 .eTag(SchemeVersionNumber.quoted(added.version()))
                 .cacheControl(CacheControl.noStore())
                 .body(added.scheme());
+    }
+
+    @PutMapping(path = "/{id}/page-unchanged", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('" + Roles.PAGE_UNCHANGED + "')")
+    @Operation(
+            operationId = "recordPageUnchanged",
+            summary = "Record that a scheme's page has not changed",
+            description = "For a service that reads the page of each scheme and compares it with the time before. Sets "
+                    + "`pageUnchangedOn`. It is not a change to the scheme: its version and its history stay as they "
+                    + "are, and so do `checkedOn` and `reviewBy`. Sending the same day again does no harm. Requires "
+                    + "role " + Roles.PAGE_UNCHANGED,
+            requestBody =
+                    @RequestBody(
+                            required = true,
+                            content = @Content(schema = @Schema(implementation = PageUnchanged.class))),
+            responses = {
+                @ApiResponse(responseCode = "204", description = "The day has been recorded."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The day is in the future or before the one held, the page is not the one the "
+                                + "scheme has now, or the request could not be read. Nothing was saved.",
+                        content =
+                                @Content(
+                                        mediaType = PROBLEM_JSON,
+                                        schema = @Schema(implementation = ValidationProblem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = "The token is missing, has expired or is not recognised. A token with this role "
+                                + "signed by a key that cannot carry it is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description =
+                                "The token does not have the role this needs. Requires role " + Roles.PAGE_UNCHANGED,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no scheme with this identifier.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "415",
+                        description = "The request body is not sent as `application/json`.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public ResponseEntity<Void> recordPageUnchanged(
+            @Parameter(description = "The scheme's identifier.") @PathVariable String id,
+            @org.springframework.web.bind.annotation.RequestBody JsonNode pageUnchanged,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
+        pageUnchangedService.record(id, pageUnchanged, token.getSubject(), token.getId());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     // A filter's values, whether it was given once or repeated. A value is not split at commas.

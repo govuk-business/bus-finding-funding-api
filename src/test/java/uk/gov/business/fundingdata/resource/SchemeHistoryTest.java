@@ -240,7 +240,8 @@ class SchemeHistoryTest extends IntegrationTestBase {
             }
             assertThat(properties)
                     .containsExactlyInAnyOrderElementsOf(Stream.of(
-                                    namesIn(Scheme.class, ""),
+                                    // The day its page was last found unchanged is not part of a version
+                                    namesIn(Scheme.class, "").filter(name -> !name.equals("pageUnchangedOn")),
                                     namesIn(Areas.class, "areas/"),
                                     namesIn(Amount.class, "amount/"))
                             .flatMap(names -> names)

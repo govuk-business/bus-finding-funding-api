@@ -74,6 +74,14 @@ public record Scheme(
         @Schema(description = "When the details must next be checked.") @Nullable LocalDate reviewBy,
 
         @Schema(
+                description = "The last day the page at `url` was read by a service and had not changed since the time "
+                        + "before. No person checked the details: see `checkedOn` for that. Left out until it has been "
+                        + "recorded, and again when `url` changes. It is not part of a version of the scheme. It is "
+                        + "ignored in a scheme that is sent.",
+                accessMode = Schema.AccessMode.READ_ONLY)
+        @Nullable LocalDate pageUnchangedOn,
+
+        @Schema(
                 description = "Where the scheme is available. Left out if it covers the whole of the UK. "
                         + "A business is covered if its area matches any of these.")
         @Nullable Areas areas,

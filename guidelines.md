@@ -53,7 +53,7 @@ The steps above apply, and also:
 - Check everything that was sent before saving anything, and report every problem together, with `SentProperties`. Do not rely on the database to refuse bad data: its errors would reach the client as a failure of the API.
 - Never log what was sent or the person's email address, which is personal data.
 - If you record anything else about a person, add it to `SchemeHistoryRepository.removePersonalData` as well, and to [Personal data](docs/architecture.md#personal-data).
-- Any request that is not a read needs the write role. `ResourceServerConfiguration` checks that before the request is read, whatever the endpoint says. State the role on the endpoint as well.
+- Any request that is not a read needs the write role, apart from the one that records that a page has not changed. `ResourceServerConfiguration` checks that before the request is read, whatever the endpoint says. State the role on the endpoint as well.
 - In the tests, check that a request that is refused has saved nothing.
 
 A property added to the published format, `Scheme`, must also be added to `SchemeChecker` and `SchemeEntity`, and to the database function `record_loaded_schemes()` in a new migration. `SchemeHistoryTest` checks the function. `AddSchemeTest` fails until `SchemeChecker` has it. Add it to the scheme in that test too, which checks it is saved and read back.
@@ -87,7 +87,7 @@ If the property has values for schemes already held, use two deploys. The first 
 
 - The API holds only public keys. A private key that signs tokens is never in the repository.
 - Never log a token, and never put one in a test name, an error message or a pull request.
-- The write role counts only in a token signed with a key on the list in `TOKEN_WRITE_KEYS`. Do not add a setting, a profile or a test shortcut that turns that check off. On a laptop and in the tests, the local key is put on the list.
+- The write role, and the role for unchanged pages, count only in a token signed with a key on the list in `TOKEN_WRITE_KEYS`. Do not add a setting, a profile or a test shortcut that turns that check off. On a laptop and in the tests, the local key is put on the list.
 - Settings come from environment variables, listed in `application.yml`. Do not add a setting anywhere else.
 
 ## Commits and pull requests

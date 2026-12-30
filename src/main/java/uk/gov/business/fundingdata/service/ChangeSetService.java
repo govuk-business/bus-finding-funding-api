@@ -53,6 +53,8 @@ public class ChangeSetService {
 
     private static final List<String> SCHEME_PROPERTIES = Stream.of(Scheme.class.getRecordComponents())
             .map(RecordComponent::getName)
+            // Not something that a set can change
+            .filter(name -> !name.equals("pageUnchangedOn"))
             .toList();
 
     private final SchemeRepository schemeRepository;

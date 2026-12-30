@@ -188,6 +188,11 @@ final class SentProperties {
         return value != null && value.isArray() && value.isEmpty();
     }
 
+    /** Accepts a property, whatever its value, and does nothing with it. */
+    void ignore(String name) {
+        known.add(name);
+    }
+
     /** Reports each property that nothing has asked for. Call it after reading all the others. */
     void refuseOthers() {
         for (String name : object.propertyNames()) {

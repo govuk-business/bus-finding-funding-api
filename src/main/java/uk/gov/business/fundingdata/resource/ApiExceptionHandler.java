@@ -23,6 +23,7 @@ import uk.gov.business.fundingdata.service.ChangeSetOutOfDateException;
 import uk.gov.business.fundingdata.service.IdentifierUsedException;
 import uk.gov.business.fundingdata.service.InvalidChangeSetException;
 import uk.gov.business.fundingdata.service.InvalidFilterException;
+import uk.gov.business.fundingdata.service.InvalidPageUnchangedException;
 import uk.gov.business.fundingdata.service.InvalidSchemeException;
 import uk.gov.business.fundingdata.service.InvalidTypeException;
 import uk.gov.business.fundingdata.service.InvalidVersionException;
@@ -61,6 +62,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case InvalidChangeSetException invalid ->
                 problems(HttpStatus.BAD_REQUEST, "The set has problems", e.getMessage(), invalid.getErrors());
             case InvalidFilterException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid filter", e.getMessage());
+            case InvalidPageUnchangedException invalid ->
+                problems(HttpStatus.BAD_REQUEST, "The request has problems", e.getMessage(), invalid.getErrors());
             case InvalidTypeException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid type", e.getMessage());
             case InvalidVersionException _ -> problem(HttpStatus.BAD_REQUEST, "Invalid version", e.getMessage());
             case InvalidSchemeException invalid ->

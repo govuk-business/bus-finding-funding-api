@@ -10,9 +10,10 @@ name: Issue a token
 # gives its secrets to a run on main, and can ask a second person to approve
 # each run.
 #
-# The staff website's token can change schemes, so it is signed with a key
-# of its own, which is a secret of a second environment, "write-tokens".
-# The API accepts the write role from that key and no other. A second
+# The staff website's token can change schemes, and the funding validator's
+# can record that a page has not changed. So they are signed with a key of
+# their own, which is a secret of a second environment, "write-tokens".
+# The API accepts those roles from that key and no other. A second
 # person must approve each run that uses it, and they can see from the
 # environment's name what they are approving.
 
@@ -38,7 +39,7 @@ permissions:
 jobs:
   issue:
     name: Issue a token for ${{ inputs.client }}
-    if: github.ref == 'refs/heads/main' && inputs.client != 'funding-admin'
+    if: github.ref == 'refs/heads/main' && inputs.client == 'find-funding'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: tokens
@@ -62,11 +63,11 @@ jobs:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           FUNDING_API_URL: ${{ vars.FUNDING_API_URL }}
 
-  # The same steps, with the key that can carry the write role. Kept as a
+  # The same steps, with the key whose tokens can make changes. Kept as a
   # job of its own so that the key is only ever given to this job.
   issue-write:
-    name: Issue a token that can change schemes for ${{ inputs.client }}
-    if: github.ref == 'refs/heads/main' && inputs.client == 'funding-admin'
+    name: Issue a token that can make changes for ${{ inputs.client }}
+    if: github.ref == 'refs/heads/main' && (inputs.client == 'funding-admin' || inputs.client == 'funding-validator')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: write-tokens

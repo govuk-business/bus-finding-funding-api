@@ -154,6 +154,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
         expectedPaths.add("/v1/schemes/{id}/history");
         expectedPaths.add("/v1/scheme-origins");
         expectedPaths.add("/v1/scheme-changes");
+        expectedPaths.add("/v1/schemes/{id}/page-unchanged");
         assertThat(paths.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedPaths);
 
         for (var path : typeScriptPaths.propertyNames()) {
@@ -179,10 +180,14 @@ class OpenApiDocsTest extends IntegrationTestBase {
             var schema = schemas.get(name);
             var typeScriptSchema = typeScriptSchemas.get(name);
 
+            var expected = new ArrayList<>(typeScriptSchema.get("properties").propertyNames());
+            // Published by this API only. As with the paths, a difference is always a decision.
+            if (name.equals("Scheme")) {
+                expected.add("pageUnchangedOn");
+            }
             assertThat(schema.get("properties").propertyNames())
                     .describedAs(name + " properties")
-                    .containsExactlyInAnyOrderElementsOf(
-                            typeScriptSchema.get("properties").propertyNames());
+                    .containsExactlyInAnyOrderElementsOf(expected);
             assertThat(strings(schema.get("required")))
                     .describedAs(name + " required properties")
                     .containsExactlyInAnyOrderElementsOf(strings(typeScriptSchema.get("required")));
@@ -191,6 +196,23 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(schemas.get("Areas").get("properties").propertyNames())
                 .containsExactlyInAnyOrder("countries", "regions", "localAuthorities");
         assertThat(schemas.get("Amount").get("properties").propertyNames()).containsExactlyInAnyOrder("min", "max");
+    }
+
+    @Test
+    void specificationDescribesRecordingThatPageHasNotChanged() {
+        var spec = specification();
+        var operation = spec.get("paths").get("/v1/schemes/{id}/page-unchanged").get("put");
+        assertThat(operation.get("responses").propertyNames())
+                .containsExactlyInAnyOrder("204", "400", "401", "403", "404", "415");
+        assertThat(operation.get("security").toString()).isEqualTo("""
+                [{"token":[]}]""");
+
+        var schemas = spec.at("/components/schemas");
+        assertThat(strings(schemas.at("/PageUnchanged/required"))).containsExactlyInAnyOrder("url", "unchangedOn");
+        assertThat(schemas.at("/PageUnchanged/additionalProperties")).hasToString("false");
+        // The validator relies on this to leave it out of what it looks for on a page
+        assertThat(schemas.at("/Scheme/properties/pageUnchangedOn/readOnly").asBoolean())
+                .isTrue();
     }
 
     @Test

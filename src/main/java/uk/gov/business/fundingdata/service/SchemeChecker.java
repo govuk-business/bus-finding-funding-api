@@ -127,6 +127,9 @@ class SchemeChecker {
         String nextRound = properties.text("nextRound");
         LocalDate checkedOn = properties.requiredDate("checkedOn");
         LocalDate reviewBy = reviewBy(properties, checkedOn);
+        // A scheme is sent back as it was read, so this can be there. It is recorded in another way: see
+        // PageUnchangedService.
+        properties.ignore("pageUnchangedOn");
         var areaCodes = new ArrayList<String>();
         Areas areas = areas(properties, lists.areas(), areaCodes);
         Amount amount = amount(properties);
@@ -187,6 +190,7 @@ class SchemeChecker {
                 nextRound,
                 requireNonNull(checkedOn),
                 reviewBy,
+                null,
                 areas,
                 amount,
                 sectors,
