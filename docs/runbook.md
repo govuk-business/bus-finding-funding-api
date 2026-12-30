@@ -65,7 +65,7 @@ The API accepts a token signed with any of these keys. `scripts/public-keys.sh l
 | ----------- | ----- | ---------------- | ------------------------ |
 | `79a101b86598d7d0` | The **Issue a token** workflow, for clients that read | As the `TOKEN_PRIVATE_KEY` secret of the `tokens` environment in GitHub | No |
 | `e3e6365d6718ceab` | Michael Willis, for calling the API from the command line | On his laptop, in `~/.funding-api-key` | No |
-| `6ca115d0b5dd382c` | The **Issue a token** workflow, for the staff website | As the `TOKEN_WRITE_PRIVATE_KEY` secret of the `write-tokens` environment in GitHub | Yes |
+| `6ca115d0b5dd382c` | The **Issue a token** workflow, for the staff website and the funding validator | As the `TOKEN_WRITE_PRIVATE_KEY` secret of the `write-tokens` environment in GitHub | Yes |
 
 The staff website's key, added on 18 December 2026, is the only one that can carry the write role. The [README](../README.md#setting-up-the-write-key) has the steps that set it up.
 
@@ -73,10 +73,10 @@ To add a developer's key, see [Call the API on Heroku from the command line](../
 
 ### The keys that can carry the write role
 
-A token with the role that changes schemes is accepted only from a key that `scripts/public-keys.sh list` marks "can carry the write role". The fingerprints are in the API's `TOKEN_WRITE_KEYS` setting. The [README](../README.md#the-write-role) explains why.
+A token with the role that changes schemes, or the one that records that a page has not changed, is accepted only from a key that `scripts/public-keys.sh list` marks "can carry the write role". The fingerprints are in the API's `TOKEN_WRITE_KEYS` setting. The [README](../README.md#the-write-role) explains why.
 
-- Only the staff website's key belongs there. Never add a developer's key, your own included.
-- With no key marked, no token can change a scheme.
+- Only the key that signs the tokens of the staff website and the funding validator belongs there. Never add a developer's key, your own included.
+- With no key marked, no token can change anything.
 
 To stop every change to schemes at once, for example if the staff website's token may have been seen by someone who should not have it:
 
@@ -84,7 +84,7 @@ To stop every change to schemes at once, for example if the staff website's toke
 scripts/public-keys.sh stop-write <fingerprint>
 ```
 
-The staff website's token is then refused, for reading as well, until it has a token from a new key. Find funding and the funding validator are not affected. To let a key carry the role, after adding the key: `scripts/public-keys.sh allow-write <fingerprint>`.
+The tokens of the staff website and the funding validator are then refused, for reading as well, until each has a token from a new key. The two share a key, so one cannot be stopped without the other. Find funding is not affected. To let a key carry the role, after adding the key: `scripts/public-keys.sh allow-write <fingerprint>`.
 
 ### Remove a key
 
@@ -96,9 +96,9 @@ scripts/public-keys.sh remove <fingerprint>
 
 Every token signed with that key stops working as soon as Heroku has restarted the API, which takes a few seconds. Other keys are not affected. If the key could carry the write role, the script takes it off that list first. Take the key off the list above.
 
-If it was the workflow's key for clients that read, Find funding and the funding validator stop reading schemes until they have new tokens. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue each of them a new token, then remove the old key.
+If it was the workflow's key for clients that read, Find funding stops reading schemes until it has a new token. Add a new key for the workflow first, as the [README](../README.md#setting-it-up) says, issue Find funding a new token, then remove the old key.
 
-If it was the staff website's key, the Funding admin cannot read or change schemes until it has a new token. Make a new key pair and store its private key as in [Setting up the write key](../README.md#setting-up-the-write-key), add the public key and let it carry the write role with `scripts/public-keys.sh allow-write`, issue the Funding admin a new token, then remove the old key. Issuing the token needs a second person's approval.
+If it was the key for the staff website and the funding validator, neither can read or change anything until it has a new token. Make a new key pair and store its private key as in [Setting up the write key](../README.md#setting-up-the-write-key), add the public key and let it carry the write role with `scripts/public-keys.sh allow-write`, issue each of them a new token, then remove the old key. Issuing each token needs a second person's approval.
 
 ### Deploy a new version
 
@@ -161,7 +161,7 @@ Restoring a backup brings back any address that was removed after it was made. T
 | ------------- | --- |
 | Has the client's token expired? | The summary of the workflow run that issued it gives the date |
 | Does the API still have the key the token was signed with? | `scripts/public-keys.sh list`, compared with [the keys the API accepts](#the-keys-the-api-accepts). Public keys are safe to show |
-| Does the token carry the write role, from a key that cannot carry it? | The API logs a warning for each one, with the key's fingerprint: `heroku logs -n 1500 -a govuk-business-funding-data \| grep 'write role'`. If the fingerprint is a developer's, ask them what they were doing |
+| Does the token carry a role that changes anything, from a key that cannot carry it? | The API logs a warning for each one, with the key's fingerprint: `heroku logs -n 1500 -a govuk-business-funding-data \| grep 'TOKEN_WRITE_KEYS'`. If the fingerprint is a developer's, ask them what they were doing |
 
 ### Requests get status 403, "HTTPS required"
 

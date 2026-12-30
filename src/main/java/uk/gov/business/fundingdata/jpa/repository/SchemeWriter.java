@@ -15,6 +15,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import uk.gov.business.fundingdata.dto.Scheme;
 import uk.gov.business.fundingdata.jpa.SchemeEntity;
 
@@ -184,7 +185,7 @@ public class SchemeWriter {
                 .param(
                         "schemes",
                         changes.stream()
-                                .map(change -> jsonMapper.writeValueAsString(change.scheme()))
+                                .map(change -> recorded(change.scheme()))
                                 .toArray(String[]::new))
                 .param("service", service)
                 .param("tokenId", tokenId)
@@ -195,5 +196,12 @@ public class SchemeWriter {
         if (recorded != changes.size()) {
             throw new IllegalStateException("A change to a scheme was not recorded");
         }
+    }
+
+    // The history is of what people changed. The day a page was last found unchanged is held beside the scheme.
+    private String recorded(Scheme scheme) {
+        ObjectNode json = jsonMapper.valueToTree(scheme);
+        json.remove("pageUnchangedOn");
+        return jsonMapper.writeValueAsString(json);
     }
 }

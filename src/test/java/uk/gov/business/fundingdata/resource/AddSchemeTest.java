@@ -574,7 +574,8 @@ class AddSchemeTest extends IntegrationTestBase {
                     .forEach(name -> scheme.put(name, 1.5));
 
             assertThat(errors(send(scheme.toString())))
-                    .hasSize(Scheme.class.getRecordComponents().length)
+                    // All but the day its page was last found unchanged, which is ignored here whatever it is
+                    .hasSize(Scheme.class.getRecordComponents().length - 1)
                     .extracting(Error::code)
                     .containsOnly("wrong-type");
         }

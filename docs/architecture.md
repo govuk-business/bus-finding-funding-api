@@ -70,7 +70,7 @@ sequenceDiagram
 
 A request to add a scheme, `POST /v1/schemes`, passes through the same layers, with more checks.
 
-1. **Spring Security** refuses any request that is not a read unless its token has the write role. It does this before the request's contents are read.
+1. **Spring Security** refuses any request that is not a read unless its token has the write role. (The one exception is below, in [When a page has not changed](#when-a-page-has-not-changed).) It does this before the request's contents are read.
 2. **The resource** takes the scheme as it was sent, the service and the token's identifier from the token, and the person from the `X-Changed-By` header. `service/WhoMadeChanges` leaves the person out, and does not read the header, when the `RECORD_WHO_MADE_CHANGES` setting is off.
 3. **The checks** (`service/SchemeChecker`) read the scheme one property at a time and collect every problem, so that the person who sent it can put them all right at once. The rules began as those of the TypeScript API's import, and the Funding admin checks a workbook by the same rules, so a row it passes is not refused here for the same reason.
 4. **The service** saves the scheme, reads it back in the published format, and records the change. All of that is one transaction: if any part fails, nothing is saved.
@@ -116,6 +116,7 @@ erDiagram
     schemes ||--o{ scheme_sectors : "open to"
     schemes ||--o{ scheme_purposes : "can be used for"
     schemes ||--o{ scheme_areas : "available in"
+    schemes ||--o| scheme_pages_unchanged : "page last found unchanged"
     scheme_areas }o--|| areas : "is one of"
     areas ||--o{ county_districts : "a county's districts"
 ```
@@ -126,10 +127,21 @@ erDiagram
 - **The list tables** (`scheme_sectors`, `scheme_purposes`, `scheme_areas` and others) hold the lists. An empty list means "open to all", which is why a filter also matches a scheme with no rows.
 - **The fixed lists** (`funding_types`, `sectors`, `purposes`, `areas` and others) hold the allowed values. The migrations fill them, and `GET /v1/lists` publishes them, so a caller does not keep a copy of its own.
 - **`scheme_changes`** is the history of each scheme, which `GET /v1/schemes/{id}/history` gives. Each row is a change: the scheme as it was published afterwards, the service, the token's identifier, the person's work email address and the time. No row is ever deleted, and a version's number is its place among the scheme's rows. It is not linked to `schemes`, so a record outlives its scheme. Schemes that came from an import have a first row of kind `loaded`, which the database function `record_loaded_schemes()` adds. The migration that creates the function runs it, so does every later migration, and so did each copy from the TypeScript API.
+- **`scheme_pages_unchanged`** holds the last day each scheme's page was read by the validator and had not changed, with the page's address, the service and the token's identifier. See [When a page has not changed](#when-a-page-has-not-changed).
 - **`county_districts`** says which districts are in each county. A scheme for a county is published as its districts.
 - **`area_groups` and `area_group_members`** hold the combined authorities and metropolitan counties, and the local authorities in each. `GET /v1/lists` publishes them as `areaGroups`, so that a client can turn a name such as "South Yorkshire" into its councils. A scheme never holds a group, only the councils. That is why groups are not in `areas`.
 
 The tables are created by the Flyway files in `src/main/resources/db/migration`. The first four came from the TypeScript API this replaced, unchanged. Flyway does not run when the API starts. It runs in a separate **release step**, before a new version goes live, so that a slow change to the database cannot stop the API starting. Locally, the `dev` profile runs it at start-up for convenience.
+
+### When a page has not changed
+
+`PUT /v1/schemes/{id}/page-unchanged` records the day a service read a scheme's page and found it had not changed. It is published as `pageUnchangedOn`.
+
+- **It is held beside the scheme, in a table of its own.** Recording it is not a change that anyone approved, so it makes no version, and the `ETag` stays the same. If it made one, a weekly run would fill the history, and would stop anyone who was changing a scheme at the time.
+- **The history leaves it out**, in `SchemeWriter` and in `record_loaded_schemes()`. The two must agree, or each migration would give every scheme a new version.
+- **It is apart from `checkedOn`**, which says a person checked the details with the provider. A page that says the same as before is weaker evidence than that.
+- **It belongs to one address.** The address is held with it, and it is published only while the scheme still has that address. The service also says which address it read, so a scheme that is given another page during a run is not marked wrongly.
+- **It has a role of its own**, so that the validator's token can do this and nothing else. The role counts only from a key on the list, as the write role does, because what it records is published.
 
 ### Personal data
 
@@ -169,17 +181,17 @@ Every request needs a token, apart from a short list of open paths: the health c
 
 A token is a signed statement of who the client is, what it may do, and when it expires (a JSON Web Token). For now the team issues tokens itself, signed with private keys. The API holds only the public keys, one for each holder of a private key, so it can check a token but cannot issue one. The [README](../README.md#tokens) explains how tokens are made and replaced.
 
-Each endpoint says which role it needs. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well. A test fails the build if an endpoint has no role and is not on a short named list.
+Each endpoint says which role it needs. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well. `FUNDING_DATA__PAGE_UNCHANGED__RW` allows reading, and recording that a page has not changed. A test fails the build if an endpoint has no role and is not on a short named list.
 
-The roles are written into a token by whoever signs it, and each developer who calls the API has a key. So the write role counts only in a token signed with a key that is allowed to carry it. Those keys are listed by fingerprint in the `TOKEN_WRITE_KEYS` setting, and on Heroku the only one is the key that signs the staff website's token. `config/WriteKeyValidator` makes the check, and logs each token it refuses. With no key on the list, no token can change a scheme. This is decision 10 of [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052). It goes when tokens come from a managed service on AWS, which decides which client has which role.
+The roles are written into a token by whoever signs it, and each developer who calls the API has a key. So the two roles that change anything count only in a token signed with a key that is allowed to carry them. Those keys are listed by fingerprint in the `TOKEN_WRITE_KEYS` setting, and on Heroku the only one is the key that signs the tokens of the staff website and the funding validator. `config/WriteKeyValidator` makes the check, and logs each token it refuses. With no key on the list, no token can change anything. This is decision 10 of [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052). It goes when tokens come from a managed service on AWS, which decides which client has which role.
 
 | The request has | Status |
 | --------------- | ------ |
 | No token | 401, "Token required" |
 | A token that is expired, signed with another key, or for another service | 401, "Token not recognised" |
-| A token with the write role, signed with a key that is not allowed to carry it | 401, "Token not recognised" |
+| A token with a role that changes anything, signed with a key that is not allowed to carry it | 401, "Token not recognised" |
 | A valid token without the role | 403, "Not allowed" |
-| A token with the write role that does not say which client it is for, or has no identifier | 401, "Token not recognised", because a change could not be recorded against it |
+| A token with a role that changes anything, that does not say which client it is for, or has no identifier | 401, "Token not recognised", because a change could not be recorded against it |
 | A valid token with the role | The endpoint runs |
 
 This is a stop-gap. When the API moves to AWS, tokens will come from a managed service. Two things change then: how a token is checked, and how its contents become roles. The endpoints and their roles stay the same.

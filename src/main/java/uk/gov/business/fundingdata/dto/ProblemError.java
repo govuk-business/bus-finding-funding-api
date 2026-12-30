@@ -28,7 +28,8 @@ public record ProblemError(
                         + "`only-for-type`, `too-many`, `min-above-max`, `out-of-range`, `https-only`, `date-order`, "
                         + "`unknown-scheme`, `id-mismatch`, `type-change` and `origin-change`. A set of changes also "
                         + "has: `empty-set`, `duplicate-scheme`, `other-origin`, `identifier-used`, `not-found`, "
-                        + "`out-of-date` and `already-exists`.",
+                        + "`out-of-date` and `already-exists`. A page that has not changed also has: `in-future`, "
+                        + "`before-held` and `other-page`.",
                 example = "min-above-max",
                 requiredMode = REQUIRED)
         String code,

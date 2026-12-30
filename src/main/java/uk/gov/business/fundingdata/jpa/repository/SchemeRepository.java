@@ -41,6 +41,7 @@ public class SchemeRepository {
               'nextRound', s.next_round,
               'checkedOn', s.checked_on,
               'reviewBy', s.review_by,
+              'pageUnchangedOn', p.unchanged_on,
               'areas', case when exists (select 1 from scheme_areas where scheme_id = s.id) then json_build_object(
                 'countries', (%s),
                 'regions', (%s),
@@ -85,7 +86,9 @@ public class SchemeRepository {
             from schemes s
             left join loan_details l on l.scheme_id = s.id
             left join grant_details g on g.scheme_id = s.id
-            left join equity_details e on e.scheme_id = s.id""";
+            left join equity_details e on e.scheme_id = s.id
+            -- What is known of a page says nothing about the one that has taken its place
+            left join scheme_pages_unchanged p on p.scheme_id = s.id and p.url = s.url""";
 
     private static final String LIST_SQL = """
             select %s as scheme, s.example

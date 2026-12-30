@@ -11,6 +11,7 @@ public abstract sealed class ApiException extends RuntimeException
                 IdentifierUsedException,
                 InvalidChangeSetException,
                 InvalidFilterException,
+                InvalidPageUnchangedException,
                 InvalidSchemeException,
                 InvalidTypeException,
                 InvalidVersionException,

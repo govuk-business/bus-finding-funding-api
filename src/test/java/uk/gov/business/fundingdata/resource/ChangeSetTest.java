@@ -453,6 +453,41 @@ class ChangeSetTest extends IntegrationTestBase {
             assertThat(count("scheme_changes")).isZero();
         }
 
+        // It is recorded beside the scheme by the service that reads its page: see PageUnchangedTest.
+        @Test
+        void dayThePageWasLastFoundUnchangedIsNeverPartOfChange() {
+            jdbcClient
+                    .sql(
+                            "insert into scheme_pages_unchanged (scheme_id, url, unchanged_on, service, token_id) "
+                                    + "select id, url, '2026-12-01', 'funding-validator', 'a-token' from schemes where id = :id")
+                    .param("id", HELD)
+                    .update();
+            ObjectNode scheme = read(HELD);
+            assertThat(scheme.get("pageUnchangedOn").asString()).isEqualTo("2026-12-01");
+
+            // Sent back as it was read, with another day, and without one
+            for (var sent : List.of(
+                    scheme.deepCopy(),
+                    scheme.deepCopy().put("pageUnchangedOn", "2026-12-02"),
+                    scheme.deepCopy().without("pageUnchangedOn"))) {
+                assertThat(outcomes(json(send(set(SAVE, item(sent, 0)), PERSON))))
+                        .containsExactly(HELD + " unchanged");
+            }
+
+            var renamed = json(send(set(SAVE, item(scheme.put("name", "Another name"), 0)), PERSON));
+            assertThat(renamed.at("/results/0/changedProperties")).hasToString("[\"name\"]");
+            assertThat(read(HELD).get("pageUnchangedOn").asString()).isEqualTo("2026-12-01");
+
+            scheme.put("url", "https://www.example.com/another-page");
+            var moved = json(send(set(SAVE, item(scheme, 1)), PERSON));
+            assertThat(moved.at("/results/0/changedProperties")).hasToString("[\"url\"]");
+            assertThat(read(HELD).has("pageUnchangedOn")).isFalse();
+            assertThat(changes())
+                    .hasSize(2)
+                    .allSatisfy(change ->
+                            assertThat(String.valueOf(change.get("scheme"))).doesNotContain("pageUnchangedOn"));
+        }
+
         @Test
         void setCanBeSentAgainAndNothingMoreIsRecorded() {
             var items = List.of(item(read(HELD).put("name", "Changed"), null), item(scheme("new-loan"), null));

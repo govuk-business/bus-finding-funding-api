@@ -21,6 +21,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -39,6 +40,8 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import uk.gov.business.fundingdata.constants.Roles;
 import uk.gov.business.fundingdata.dto.Problem;
 
@@ -57,6 +60,10 @@ public class ResourceServerConfiguration {
 
     // The methods that only read.
     private static final Set<String> READING = Set.of("GET", "HEAD", "OPTIONS");
+
+    // The one change that does not need the write role.
+    private static final RequestMatcher PAGE_UNCHANGED =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, "/v1/schemes/{id}/page-unchanged");
 
     /** How our tokens are signed. A token signed any other way is refused. */
     static final JWSAlgorithm TOKEN_ALGORITHM = JWSAlgorithm.RS256;
@@ -82,16 +89,17 @@ public class ResourceServerConfiguration {
                 // cookie. If that ever changes, look at this again.
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // Anything but a read needs the write role, whatever the endpoint says. Checking it here as well
-                // means a request is refused before its body is read. It comes first, so that an open path is
-                // open only for reading.
-                .authorizeHttpRequests(
-                        requests -> requests.requestMatchers(request -> !READING.contains(request.getMethod()))
-                                .hasRole(Roles.WRITE)
-                                .requestMatchers(OPEN_PATHS.toArray(String[]::new))
-                                .permitAll()
-                                .anyRequest()
-                                .authenticated())
+                // Anything but a read needs the write role, whatever the endpoint says, with one exception that has a
+                // role of its own. Checking it here as well means a request is refused before its body is read. It
+                // comes before the open paths, so that they are open only for reading.
+                .authorizeHttpRequests(requests -> requests.requestMatchers(PAGE_UNCHANGED)
+                        .hasRole(Roles.PAGE_UNCHANGED)
+                        .requestMatchers(request -> !READING.contains(request.getMethod()))
+                        .hasRole(Roles.WRITE)
+                        .requestMatchers(OPEN_PATHS.toArray(String[]::new))
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(tokenRolesConverter))
                         .authenticationEntryPoint(this::unauthorised)
                         .accessDeniedHandler(this::forbidden))
@@ -105,7 +113,7 @@ public class ResourceServerConfiguration {
     /**
      * Checks a token's signature against our public keys, then that it has not expired, was issued by us and
      * is for this API. A token is accepted if any one of the keys matches its signature, with one exception: a
-     * token that carries the write role is accepted only from a key that is allowed to carry it. See
+     * token that carries a role that changes anything is accepted only from a key that is allowed to carry it. See
      * {@link WriteKeyValidator}.
      *
      * <p>This will change when tokens come from an AWS managed service. Such a service publishes its keys at
@@ -134,7 +142,7 @@ public class ResourceServerConfiguration {
                 claimValidator("A token must have an expiry time", jwt -> jwt.getExpiresAt() != null),
                 claimValidator("The token is not for this API", jwt -> isFor(jwt, properties.audience())),
                 claimValidator(
-                        "A token with the write role must say who it is for and have an identifier",
+                        "A token with a role that changes anything must say who it is for and have an identifier",
                         ResourceServerConfiguration::canBeRecorded),
                 new WriteKeyValidator(publicKeys, properties.writeKeyFingerprints()))));
         return decoder;
@@ -143,8 +151,7 @@ public class ResourceServerConfiguration {
     // Each change is recorded with the client and the token that made it, so a token that can make one must
     // have both.
     private static boolean canBeRecorded(Jwt jwt) {
-        return !TokenRolesConverter.roles(jwt).contains(Roles.WRITE)
-                || (hasText(jwt.getSubject()) && hasText(jwt.getId()));
+        return !TokenRolesConverter.canChange(jwt) || (hasText(jwt.getSubject()) && hasText(jwt.getId()));
     }
 
     private static boolean hasText(@Nullable String value) {

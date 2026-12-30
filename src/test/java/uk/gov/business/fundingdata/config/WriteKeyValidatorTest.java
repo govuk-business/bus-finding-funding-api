@@ -45,7 +45,10 @@ class WriteKeyValidatorTest {
             new String[] {"ROLE_" + Roles.WRITE},
             new String[] {Roles.READ, Roles.WRITE},
             new String[] {Roles.WRITE, Roles.READ},
-            new String[] {"SOMETHING_ELSE", "ROLE_" + Roles.WRITE});
+            new String[] {"SOMETHING_ELSE", "ROLE_" + Roles.WRITE},
+            // The role for one kind of change is held to the same rule
+            new String[] {Roles.PAGE_UNCHANGED},
+            new String[] {Roles.READ, "ROLE_" + Roles.PAGE_UNCHANGED});
 
     private final WriteKeyValidator validator =
             new WriteKeyValidator(TWO_KEYS.rsaPublicKeysByFingerprint(), TWO_KEYS.writeKeyFingerprints());
@@ -115,6 +118,10 @@ class WriteKeyValidatorTest {
                                 .sign()))
                         .hasErrors())
                 .isTrue();
+        assertThat(noWriteKeys
+                        .validate(jwt(token().roles(Roles.PAGE_UNCHANGED).sign()))
+                        .hasErrors())
+                .isTrue();
         assertThat(noWriteKeys.validate(jwt(token().sign())).hasErrors()).isFalse();
     }
 
@@ -146,8 +153,9 @@ class WriteKeyValidatorTest {
         var line = appender.list.getFirst();
         assertThat(line.getLevel()).isEqualTo(Level.WARN);
         assertThat(line.getFormattedMessage())
-                .isEqualTo("Refused a token that carries the write role, because its key is not on the list in "
-                        + "TOKEN_WRITE_KEYS");
+                .isEqualTo(
+                        "Refused a token that carries a role that changes anything, because its key is not on the list in "
+                                + "TOKEN_WRITE_KEYS");
         assertThat(line.getKeyValuePairs())
                 .containsExactly(
                         new KeyValuePair("labels.key_fingerprint", JwtAuthorisationHelper.secondKeyFingerprint()),

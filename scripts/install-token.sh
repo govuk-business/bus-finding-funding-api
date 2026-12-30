@@ -16,9 +16,10 @@
 # The token is checked against the API before the client is given it. A token
 # signed with the wrong key would stop the client reading schemes.
 #
-# The client decides the role. Only the staff website is given the role that
-# changes schemes, and the workflow signs its token with a key of its own:
-# the API accepts that role from no other key.
+# The client decides the role. The staff website is given the role that
+# changes schemes, and the funding validator one that records that a page has
+# not changed. The workflow signs their tokens with a key of its own: the API
+# accepts those roles from no other key.
 #
 # Uses openssl, curl and jq.
 
@@ -45,11 +46,13 @@ case "$CLIENT" in
     role="FUNDING_DATA__RO"
     ;;
   funding-validator)
-    # It reads what a scheme is, the allowed values and the published schemes.
+    # It reads what a scheme is, the allowed values and the published schemes,
+    # and records which of their pages have not changed. It can change nothing
+    # else.
     heroku_app="bus-find-funding-validator"
     token_setting="FUNDING_DATA_API_TOKEN"
     url_setting="FUNDING_DATA_API_ADDRESS"
-    role="FUNDING_DATA__RO"
+    role="FUNDING_DATA__PAGE_UNCHANGED__RW"
     ;;
   funding-admin)
     # The staff website. Its app's name is a variable of the "write-tokens"
@@ -92,8 +95,8 @@ printf 'Authorization: Bearer %s\n' "$HEROKU_API_KEY" > "$work/heroku-header"
 status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 \
   --header @"$work/token-header" "$api/v1/schemes")" ||
   fail "Could not reach the API at $api, so the client has not been given the token"
-if [ "$status" != 200 ] && [ "$role" = FUNDING_DATA__RW ]; then
-  fail "The API at $api answered the new token with status $status, so the client has not been given it. Check that the private key matches one of the API's public keys, and that the key can carry the write role: scripts/public-keys.sh list"
+if [ "$status" != 200 ] && [ "$role" != FUNDING_DATA__RO ]; then
+  fail "The API at $api answered the new token with status $status, so the client has not been given it. Check that the private key matches one of the API's public keys, and that TOKEN_WRITE_KEYS allows the key: scripts/public-keys.sh list"
 fi
 [ "$status" = 200 ] ||
   fail "The API at $api answered the new token with status $status, so the client has not been given it. Check that TOKEN_PRIVATE_KEY matches the API's TOKEN_PUBLIC_KEY"

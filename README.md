@@ -23,6 +23,7 @@ This README is the reference for settings, commands and tokens.
 | `PUT /v1/schemes/{id}` | Changes or closes a scheme. Needs a token with the write role. See [Change or close a scheme](#change-or-close-a-scheme) |
 | `POST /v1/scheme-changes` | Checks or saves several changes to schemes as one set. Needs a token with the write role. See [Send several changes as one set](#send-several-changes-as-one-set) |
 | `/v1/schemes/{id}` | One scheme. Needs a token |
+| `PUT /v1/schemes/{id}/page-unchanged` | Records the day a scheme's page was read and had not changed. Needs a token with a role of its own. See [Record that a page has not changed](#record-that-a-page-has-not-changed) |
 | `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
 | `/v1/scheme-origins` | Where each scheme came from, and what else is held but not published. Filter with `id`, `kind` and `reference`. Needs a token with the write role. See [Where schemes came from](#where-schemes-came-from) |
 | `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Also the combined authorities and metropolitan counties, with the local authorities in each. Needs a token |
@@ -80,13 +81,17 @@ A valid token without the role an endpoint needs gets status 403.
 
 ### The write role
 
-There are two roles. `FUNDING_DATA__RO` allows reading. `FUNDING_DATA__RW` allows changing schemes, and reading as well.
+There are three roles:
 
-The role is written into a token by whoever signs it, and every developer who calls the API has a key that can sign one. So the API accepts the write role only from a key that is allowed to carry it:
+- `FUNDING_DATA__RO` allows reading.
+- `FUNDING_DATA__RW`, the write role, allows changing schemes, and reading as well.
+- `FUNDING_DATA__PAGE_UNCHANGED__RW` allows reading, and one change: [recording that a page has not changed](#record-that-a-page-has-not-changed). It is for the funding validator.
 
-- `TOKEN_WRITE_KEYS` lists those keys, by fingerprint. With none on the list, no token can change a scheme.
-- A token that carries the write role and is signed with any other key is refused altogether, with status 401, "Token not recognised". The API logs the attempt, with the key's fingerprint, the client and the token's identifier.
-- On Heroku the only key on the list is the one that signs the staff website's token. No developer's key is ever added. A developer's key can still read.
+The role is written into a token by whoever signs it, and every developer who calls the API has a key that can sign one. So the API accepts the write role, and the one for unchanged pages, only from a key that is allowed to carry them:
+
+- `TOKEN_WRITE_KEYS` lists those keys, by fingerprint. With none on the list, no token can change anything.
+- A token that carries either role and is signed with any other key is refused altogether, with status 401, "Token not recognised". The API logs the attempt, with the key's fingerprint, the client and the token's identifier.
+- On Heroku the only key on the list is the one that signs the tokens of the staff website and the funding validator. No developer's key is ever added. A developer's key can still read.
 - There is no setting that turns this off. To change schemes on your own laptop, put your local key on the list: see [Get a local token with the write role](#get-a-local-token-with-the-write-role).
 
 The reasons are in [application ADR-008](https://gov-uk.atlassian.net/wiki/spaces/GDSBU/pages/6125355052), decision 10.
@@ -125,9 +130,9 @@ The workflow signs a token and checks the API accepts it. It then changes two of
 
 A client must be on the list in `scripts/install-token.sh`, with its Heroku app, the names of its two settings and its role, before it can be given a token. That list is changed by pull request.
 
-The clients that only read are Find funding (`find-funding`) and the funding validator (`funding-validator`).
+The client that only reads is Find funding (`find-funding`).
 
-The staff website (`funding-admin`) is the one client given [the write role](#the-write-role). Its token is issued by a second job of the same workflow, signed with a key of its own. That key is a secret of a second environment, `write-tokens`, so a second person must approve each run that uses it, and can see from the environment's name what they are approving.
+The staff website (`funding-admin`) is the one client given [the write role](#the-write-role). The funding validator (`funding-validator`) is given the role that records that a page has not changed. Their tokens are issued by a second job of the same workflow, signed with a key that is kept for them. That key is a secret of a second environment, `write-tokens`, so a second person must approve each run that uses it, and can see from the environment's name what they are approving.
 
 #### Setting it up
 
@@ -154,7 +159,7 @@ GitHub does not show a secret to anyone once it is stored, so after this the pri
 This was done on 18 December 2026. It is written down for when it needs doing again, for example for a new environment. It needs someone with admin access to this repository and access to the Heroku apps.
 
 1. In this repository, go to **Settings > Environments** and create an environment called `write-tokens`. Limit it to the `main` branch. Add the team as required reviewers and turn on **Prevent self-review**, so that each token needs a second person.
-2. Give it the same `FUNDING_API_URL` variable as the `tokens` environment, and a `HEROKU_API_KEY` secret that can change the staff website's settings. GitHub does not show a stored secret again, so make a new Heroku key and pass it straight to GitHub, so that nobody sees it:
+2. Give it the same `FUNDING_API_URL` variable as the `tokens` environment, and a `HEROKU_API_KEY` secret that can change the settings of the staff website and the funding validator. GitHub does not show a stored secret again, so make a new Heroku key and pass it straight to GitHub, so that nobody sees it:
 
    ```sh
    heroku authorizations:create --description "bus-finding-funding-api write-tokens" --short | gh secret set HEROKU_API_KEY --env write-tokens --repo govuk-business/bus-finding-funding-api
@@ -208,7 +213,7 @@ A developer who wants to call the API on Heroku has their own key pair. The priv
 
 Keep your tokens to a day. A token cannot be withdrawn, other than by removing the public key that checks it.
 
-Your key can read. It cannot change schemes: a token that carries [the write role](#the-write-role) is refused from every key but the staff website's.
+Your key can read. It cannot change schemes: a token that carries [the write role](#the-write-role) is refused from a developer's key.
 
 When you leave the team, or if your laptop or private key may have been seen by someone else, remove your key at once, and take it off the list in the runbook:
 
@@ -226,7 +231,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | Environment variable | Purpose |
 | -------------------- | ------- |
 | `TOKEN_PUBLIC_KEY` | The public keys tokens are checked with: the contents of one or more `token-public.pem` files, one after another. A token signed with any of them is accepted. The API does not start without one, or if anything in the setting is not a public key, so it is never left open or short of a key by mistake. On Heroku, change it with `scripts/public-keys.sh` |
-| `TOKEN_WRITE_KEYS` | The fingerprints of the public keys that can carry [the write role](#the-write-role), with commas or spaces between them. Unset, no token can change a scheme. Each must be the fingerprint of a key in `TOKEN_PUBLIC_KEY`, as `scripts/public-keys.sh list` shows it, or the API does not start. On Heroku, change it with `scripts/public-keys.sh allow-write` and `stop-write` |
+| `TOKEN_WRITE_KEYS` | The fingerprints of the public keys that can carry [the write role](#the-write-role) or the role for unchanged pages, with commas or spaces between them. Unset, no token can change anything. Each must be the fingerprint of a key in `TOKEN_PUBLIC_KEY`, as `scripts/public-keys.sh list` shows it, or the API does not start. On Heroku, change it with `scripts/public-keys.sh allow-write` and `stop-write` |
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-data-api` unless set, and `scripts/issue-token.sh` uses the same values |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings, for platforms that provide it that way. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
@@ -422,6 +427,26 @@ To save the set, send it again with `mode` set to `save`. Beside each `scheme`, 
 - A set can hold up to 1,000 schemes.
 - The changes saved by one set have the same `changeSetId` in the history of each scheme.
 
+## Record that a page has not changed
+
+The funding validator reads the page of each scheme and compares it with the time before. When a page has not changed, it records the day here. With the API running locally and your key on its list of write keys, as in [Get a local token with the write role](#get-a-local-token-with-the-write-role):
+
+```sh
+curl -X PUT http://localhost:8080/v1/schemes/my-test-grant/page-unchanged \
+  -H "Authorization: Bearer $(scripts/issue-token.sh --client my-laptop --days 1 --role FUNDING_DATA__PAGE_UNCHANGED__RW)" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://www.example.com/grant", "unchangedOn": "2026-12-30"}'
+```
+
+The status is 204, and the scheme is then published with `pageUnchangedOn`.
+
+- It is not the same as `checkedOn`, which says when a person last checked the details with the provider. Neither that nor `reviewBy` changes.
+- It is not a change to the scheme. The version stays the same, nothing is added to the history, and a person who is changing the scheme at the time can still save.
+- `url` must be the scheme's own `url`, exactly as it is published. If the scheme has been given another page since, the request is refused.
+- A day in the future, or before the one held, is refused. The same day can be sent again.
+- When a scheme is given another `url`, `pageUnchangedOn` is no longer published, because it was about the old page.
+- `pageUnchangedOn` is ignored in a scheme that is sent to be added or changed, so a scheme can be sent back as it was read.
+
 ## See the history of a scheme
 
 With the same token, ask for every version of a scheme, newest first:
@@ -545,7 +570,7 @@ For example:
 {"@timestamp":"2026-12-10T15:03:12.364674Z","log":{"level":"INFO","logger":"uk.gov.business.fundingdata.config.RequestLogFilter"},"message":"GET /v1/schemes 200 in 50 ms","http":{"request":{"id":"abc-123","method":"GET"},"response":{"status_code":200}},"url":{"path":"/v1/schemes","query":"type=loan"},"event":{"duration":50127250},"user":{"name":"find-funding"},"token":{"id":"51ee0416f5d512096b980acead110ae9"}}
 ```
 
-It also logs a warning each time it refuses a token that carries [the write role](#the-write-role) from a key that is not allowed to carry it. The line has the request's identifier, the key's fingerprint in `labels.key_fingerprint`, and `user.name` and `token.id` as above.
+It also logs a warning each time it refuses a token that carries [the write role](#the-write-role), or the role for unchanged pages, from a key that is not allowed to carry it. The line has the request's identifier, the key's fingerprint in `labels.key_fingerprint`, and `user.name` and `token.id` as above.
 
 It writes a line each time it looks for personal data that is due to be removed from the history, with the number of records it was removed from, and an error if that fails. The [runbook](docs/runbook.md#check-that-personal-data-is-being-removed) says how to check it.
 

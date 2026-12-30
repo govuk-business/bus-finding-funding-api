@@ -14,5 +14,11 @@ public final class Roles {
      */
     public static final String WRITE = "FUNDING_DATA__RW";
 
+    /**
+     * Allows one thing: recording that the page of a scheme was read and had not changed. The schemes can be read as
+     * well. Like the write role, it counts only in a token signed with a key that is allowed to carry it.
+     */
+    public static final String PAGE_UNCHANGED = "FUNDING_DATA__PAGE_UNCHANGED__RW";
+
     private Roles() {}
 }

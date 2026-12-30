@@ -5,10 +5,12 @@
 #   scripts/issue-token.sh --client find-funding [--key local/token-private.pem]
 #                          [--role FUNDING_DATA__RO] [--days 90]
 #
-# --role FUNDING_DATA__RW gives a token that can also change schemes. The
-# API accepts that role only from a key on its list of write keys, and
-# refuses the whole token from any other key. On Heroku that is the key of
-# the "Issue a token" workflow for the staff website, and no developer's.
+# --role FUNDING_DATA__RW gives a token that can also change schemes, and
+# --role FUNDING_DATA__PAGE_UNCHANGED__RW one that can also record that a
+# scheme's page has not changed. The API accepts either role only from a key
+# on its list of write keys, and refuses the whole token from any other key.
+# On Heroku that is the second key of the "Issue a token" workflow, and no
+# developer's.
 #
 # The token is printed on its own, so it can be put straight into a setting:
 #

@@ -35,6 +35,7 @@ class TokenRolesConverterTest {
 
     private static final String READ = "ROLE_" + Roles.READ;
     private static final String WRITE = "ROLE_" + Roles.WRITE;
+    private static final String PAGE_UNCHANGED = "ROLE_" + Roles.PAGE_UNCHANGED;
 
     private static final List<Object> WAYS_TO_WRITE_THE_READ_ROLE =
             List.of(List.of(Roles.READ), List.of(READ), Roles.READ, READ);
@@ -53,12 +54,23 @@ class TokenRolesConverterTest {
             List.of(Roles.WRITE, 42),
             Arrays.asList(WRITE, null, true, Map.of("role", Roles.READ)));
 
+    private static final List<Object> WAYS_TO_WRITE_THE_ROLE_FOR_UNCHANGED_PAGES = List.of(
+            List.of(Roles.PAGE_UNCHANGED),
+            List.of(PAGE_UNCHANGED),
+            Roles.PAGE_UNCHANGED,
+            PAGE_UNCHANGED,
+            List.of(Roles.READ, Roles.PAGE_UNCHANGED),
+            Arrays.asList(null, PAGE_UNCHANGED, 42));
+
     // A role is matched exactly, so none of these is the write role or the read role.
     private static final List<Object> NOT_A_ROLE_WE_HAVE = List.of(
             Roles.WRITE.toLowerCase(Locale.ROOT),
             Roles.WRITE + " ",
             " " + Roles.WRITE,
             "ROLE_" + WRITE,
+            Roles.PAGE_UNCHANGED.toLowerCase(Locale.ROOT),
+            Roles.PAGE_UNCHANGED + " ",
+            "ROLE_" + PAGE_UNCHANGED,
             "WRITE",
             Roles.READ + "," + Roles.WRITE,
             List.of(List.of(Roles.WRITE)),
@@ -99,11 +111,21 @@ class TokenRolesConverterTest {
     }
 
     @Test
+    void roleForUnchangedPagesAlsoGivesTheReadRoleButNotTheWriteRole() {
+        for (Object roles : WAYS_TO_WRITE_THE_ROLE_FOR_UNCHANGED_PAGES) {
+            assertThat(rolesGiven(token().rolesClaim(roles).sign()))
+                    .as("roles written as %s", roles)
+                    .contains(PAGE_UNCHANGED, READ)
+                    .doesNotContain(WRITE);
+        }
+    }
+
+    @Test
     void roleIsMatchedExactlySoLookalikeGivesNeitherRole() {
         for (Object roles : NOT_A_ROLE_WE_HAVE) {
             assertThat(rolesGiven(token().rolesClaim(roles).sign()))
                     .as("roles written as %s", roles)
-                    .doesNotContain(WRITE, READ);
+                    .doesNotContain(WRITE, READ, PAGE_UNCHANGED);
         }
     }
 
@@ -135,27 +157,28 @@ class TokenRolesConverterTest {
                 // Refused altogether, so it is given nothing.
                 continue;
             }
-            assertThat(given).as("roles written as %s", roles).doesNotContain(WRITE);
+            assertThat(given).as("roles written as %s", roles).doesNotContain(WRITE, PAGE_UNCHANGED);
         }
     }
 
     // The check on the key and the giving of roles read a token's roles in one place. This fails if they ever
     // come to read them differently, which is how a token could slip past the check and still be given the role.
     @Test
-    void tokenIsRefusedFromOneKeyExactlyWhenItIsGivenTheWriteRoleFromTheOther() {
+    void tokenIsRefusedFromOneKeyExactlyWhenItIsGivenRoleThatChangesAnythingFromTheOther() {
         for (Object roles : everyWayOfWritingRoles()) {
-            boolean givenTheWriteRole =
-                    rolesGiven(token().rolesClaim(roles).sign()).contains(WRITE);
+            var given = rolesGiven(token().rolesClaim(roles).sign());
+            boolean canChange = given.contains(WRITE) || given.contains(PAGE_UNCHANGED);
             boolean refused =
                     isRefused(token().rolesClaim(roles).signedWith(secondKey()).sign());
 
-            assertThat(refused).as("roles written as %s", roles).isEqualTo(givenTheWriteRole);
+            assertThat(refused).as("roles written as %s", roles).isEqualTo(canChange);
         }
     }
 
     private static List<Object> everyWayOfWritingRoles() {
         var all = new ArrayList<>(WAYS_TO_WRITE_THE_READ_ROLE);
         all.addAll(WAYS_TO_WRITE_THE_WRITE_ROLE);
+        all.addAll(WAYS_TO_WRITE_THE_ROLE_FOR_UNCHANGED_PAGES);
         all.addAll(NOT_A_ROLE_WE_HAVE);
         return all;
     }
