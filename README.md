@@ -25,7 +25,7 @@ This README is the reference for settings, commands and tokens.
 | `/v1/schemes/{id}` | One scheme. Needs a token |
 | `/v1/schemes/{id}/history` | Every version of a scheme, and who made each change. Needs a token with the write role. See [See the history of a scheme](#see-the-history-of-a-scheme) |
 | `/v1/scheme-origins` | Where each scheme came from, and what else is held but not published. Filter with `id`, `kind` and `reference`. Needs a token with the write role. See [Where schemes came from](#where-schemes-came-from) |
-| `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Needs a token |
+| `/v1/lists` | The allowed values for each list a scheme uses, such as the sectors and the areas, with the code and name of each value. Also the combined authorities and metropolitan counties, with the local authorities in each. Needs a token |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |

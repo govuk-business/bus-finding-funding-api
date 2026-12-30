@@ -253,6 +253,12 @@ class AddSchemeTest extends IntegrationTestBase {
                             "{\"localAuthorities\": [\"E10000003\"]}",
                             "/areas/localAuthorities/0",
                             "not-on-list"),
+                    // So is a combined authority
+                    wrong(
+                            "areas",
+                            "{\"localAuthorities\": [\"E47000002\"]}",
+                            "/areas/localAuthorities/0",
+                            "not-on-list"),
                     wrong("areas", "{\"towns\": [\"Leeds\"]}", "/areas/towns", "unknown-property"),
                     wrong("amount", "5000", "/amount", "wrong-type"),
                     wrong("amount", "{\"min\": 2, \"max\": 1}", "/amount/min", "min-above-max"),

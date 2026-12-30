@@ -115,6 +115,7 @@ class ListResourceTest extends IntegrationTestBase {
                 // Nothing else is published.
                 var expectedProperties = new ArrayList<>(PROPERTIES.keySet());
                 expectedProperties.add("areas");
+                expectedProperties.add("areaGroups");
                 assertThat(lists.propertyNames()).containsExactlyInAnyOrderElementsOf(expectedProperties);
             }
 
@@ -177,6 +178,52 @@ class ListResourceTest extends IntegrationTestBase {
                                         .isEqualTo("local-authority"));
                     }
                 }
+            }
+
+            @Test
+            void groupHasTheLocalAuthoritiesInItAndEachIsOnTheListOfAreas() {
+                var lists = lists();
+                var areas = lists.get("areas");
+                var groups = lists.get("areaGroups");
+
+                assertThat(area(groups, "E47000002")).isEqualTo(jsonMapper.readTree("""
+                        {"code": "E47000002", "name": "South Yorkshire", "kind": "combined-authority",
+                         "localAuthorities": ["E08000017", "E08000018", "E08000038", "E08000039"]}"""));
+                assertThat(area(groups, "E11000007")).isEqualTo(jsonMapper.readTree("""
+                        {"code": "E11000007", "name": "Tyne and Wear", "kind": "metropolitan-county",
+                         "localAuthorities": ["E08000021", "E08000022", "E08000023", "E08000024", "E08000037"]}"""));
+                assertThat(groups.valueStream().map(group -> group.get("kind").asString()))
+                        .hasSize(25)
+                        .containsOnly("combined-authority", "metropolitan-county");
+                assertThat(groups.valueStream().map(group -> group.get("name").asString()))
+                        .isSortedAccordingTo(String.CASE_INSENSITIVE_ORDER)
+                        .startsWith("Cambridgeshire and Peterborough", "Cheshire and Warrington", "Cumbria")
+                        .endsWith("West Yorkshire", "West Yorkshire", "York and North Yorkshire");
+                for (JsonNode group : groups) {
+                    assertThat(strings(group.get("localAuthorities")))
+                            .describedAs(group.get("name").asString())
+                            .hasSizeGreaterThan(1)
+                            .isSorted()
+                            .allSatisfy(member -> assertThat(
+                                            area(areas, member).get("level").asString())
+                                    .isEqualTo("local-authority"));
+                }
+            }
+
+            // A group in the list of areas would look like a value that a scheme can have.
+            @Test
+            void groupIsNotAnArea() {
+                var lists = lists();
+                var codes = lists.get("areas")
+                        .valueStream()
+                        .map(area -> area.get("code").asString())
+                        .toList();
+
+                assertThat(lists.get("areaGroups")
+                                .valueStream()
+                                .map(group -> group.get("code").asString()))
+                        .isNotEmpty()
+                        .doesNotContainAnyElementsOf(codes);
             }
 
             @Test

@@ -207,6 +207,8 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(strings(schemas.at("/AreaValue/required"))).containsExactlyInAnyOrder("code", "name", "level");
         assertThat(strings(schemas.at("/AreaValue/properties/districts/type")))
                 .containsExactlyInAnyOrder("array", "null");
+        assertThat(strings(schemas.at("/AreaGroup/required")))
+                .containsExactlyInAnyOrder("code", "name", "kind", "localAuthorities");
     }
 
     @Test
